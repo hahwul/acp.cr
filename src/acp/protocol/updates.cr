@@ -49,7 +49,7 @@ require "./chunk_content_helper"
 
 module ACP
   module Protocol
-    # ─── Content Chunk ─────────────────────────────────────────────────
+    # Content Chunk
     # A streamed item of content, wrapping a ContentBlock. Used in
     # message chunk session updates (user_message_chunk,
     # agent_message_chunk, agent_thought_chunk).
@@ -103,7 +103,7 @@ module ACP
       end
     end
 
-    # ─── Session Update Wrapper ────────────────────────────────────────
+    # Session Update Wrapper
     #
     # The params of a `session/update` notification. Contains the session
     # ID and the polymorphic update payload.
@@ -137,7 +137,7 @@ module ACP
       end
     end
 
-    # ─── Abstract Update Base ──────────────────────────────────────────
+    # Abstract Update Base
 
     # Abstract base for all session update types. Deserialization is
     # dispatched via the "sessionUpdate" JSON field, which is the
@@ -236,11 +236,9 @@ module ACP
       def_equals_and_hash @session_update, @suggestions, metadata_comparison
     end
 
-    # ═══════════════════════════════════════════════════════════════════
     # ACP Spec Standard Update Types
-    # ═══════════════════════════════════════════════════════════════════
 
-    # ─── User Message Chunk ────────────────────────────────────────────
+    # User Message Chunk
 
     # A chunk of the user's message being streamed (e.g., during session/load replay).
     # See: https://agentclientprotocol.com/protocol/session-setup#loading-a-session
@@ -259,7 +257,7 @@ module ACP
       end
     end
 
-    # ─── Agent Message Chunk ───────────────────────────────────────────
+    # Agent Message Chunk
 
     # A chunk of the agent's response being streamed.
     # See: https://agentclientprotocol.com/protocol/prompt-turn#3-agent-reports-output
@@ -278,7 +276,7 @@ module ACP
       end
     end
 
-    # ─── Agent Thought Chunk ───────────────────────────────────────────
+    # Agent Thought Chunk
 
     # A chunk of the agent's internal reasoning/chain-of-thought being streamed.
     # See: https://agentclientprotocol.com/protocol/prompt-turn
@@ -305,7 +303,7 @@ module ACP
     # Backward-compatible alias for ThoughtUpdate.
     alias ThoughtUpdate = AgentThoughtChunkUpdate
 
-    # ─── Tool Call ─────────────────────────────────────────────────────
+    # Tool Call
 
     # :nodoc:
     module ToolCallRawPayloads
@@ -423,7 +421,7 @@ module ACP
     # Backward-compatible alias.
     alias ToolCallStartUpdate = ToolCallUpdate
 
-    # ─── Tool Call Update ──────────────────────────────────────────────
+    # Tool Call Update
 
     # Update on the status or results of an existing tool call.
     # All fields except toolCallId are optional — only changed fields
@@ -490,7 +488,7 @@ module ACP
       end
     end
 
-    # ─── Plan Update ───────────────────────────────────────────────────
+    # Plan Update
 
     # An execution plan for accomplishing complex tasks.
     # See: https://agentclientprotocol.com/protocol/agent-plan
@@ -698,7 +696,7 @@ module ACP
       end
     end
 
-    # ─── Available Commands Update ─────────────────────────────────────
+    # Available Commands Update
 
     # Notification that available slash commands have changed.
     # See: https://agentclientprotocol.com/protocol/slash-commands
@@ -764,7 +762,7 @@ module ACP
       end
     end
 
-    # ─── Current Mode Update ───────────────────────────────────────────
+    # Current Mode Update
 
     # Notification that the current session mode has changed.
     # See: https://agentclientprotocol.com/protocol/session-modes#from-the-agent
@@ -789,7 +787,7 @@ module ACP
       end
     end
 
-    # ─── Config Option Update ──────────────────────────────────────────
+    # Config Option Update
 
     # Notification that session configuration options have been updated.
     # See: https://agentclientprotocol.com/protocol/session-config-options#from-the-agent
@@ -832,7 +830,7 @@ module ACP
       end
     end
 
-    # ─── Session Info Update ─────────────────────────────────────────
+    # Session Info Update
 
     # Notification that session metadata has changed (e.g., title or timestamp).
     # Agents send this to inform the client of changes to the session's
@@ -868,7 +866,7 @@ module ACP
       end
     end
 
-    # ─── Usage Update ────────────────────────────────────────────────
+    # Usage Update
 
     # The monetary cost accrued by a session so far.
     # See: https://agentclientprotocol.com/protocol/schema
@@ -996,7 +994,7 @@ module ACP
       end
     end
 
-    # ─── Notice ──────────────────────────────────────────────────────
+    # Notice
 
     # A live, user-facing notice scoped to one event. ACP v1 delivery requires
     # the Client's `clientCapabilities.session.notices` capability.
@@ -1034,7 +1032,7 @@ module ACP
       end
     end
 
-    # ─── Compaction ──────────────────────────────────────────────────
+    # Compaction
 
     # :nodoc:
     module OptionalCompactionSummary
@@ -1229,15 +1227,13 @@ module ACP
       end
     end
 
-    # ═══════════════════════════════════════════════════════════════════
     # Non-Standard Update Types (Backward Compatibility)
-    # ═══════════════════════════════════════════════════════════════════
     #
     # The following types are NOT part of the official ACP spec but are
     # kept for backward compatibility with some agent implementations
     # (e.g., Gemini CLI, custom agents).
 
-    # ─── Agent Message Start (Non-Standard) ────────────────────────────
+    # Agent Message Start (Non-Standard)
 
     # Signals the beginning of a new agent message. The client should
     # prepare to receive streamed chunks.
@@ -1261,7 +1257,7 @@ module ACP
       end
     end
 
-    # ─── Agent Message End (Non-Standard) ──────────────────────────────
+    # Agent Message End (Non-Standard)
 
     # Signals the end of an agent message.
     # NOTE: Not part of the ACP spec.
@@ -1285,7 +1281,7 @@ module ACP
       end
     end
 
-    # ─── Tool Call Chunk (Non-Standard) ────────────────────────────────
+    # Tool Call Chunk (Non-Standard)
 
     # A streamed chunk of tool call input or output.
     # NOTE: Not part of the ACP spec. Use tool_call_update instead.
@@ -1316,7 +1312,7 @@ module ACP
       end
     end
 
-    # ─── Tool Call End (Non-Standard) ──────────────────────────────────
+    # Tool Call End (Non-Standard)
 
     # Signals that a tool invocation has completed.
     # NOTE: Not part of the ACP spec. Use tool_call_update with
@@ -1352,7 +1348,7 @@ module ACP
       end
     end
 
-    # ─── Status Update (Non-Standard) ──────────────────────────────────
+    # Status Update (Non-Standard)
 
     # Indicates a change in the agent's high-level status.
     # NOTE: Not part of the ACP spec.
@@ -1374,7 +1370,7 @@ module ACP
       end
     end
 
-    # ─── Error Update (Non-Standard) ───────────────────────────────────
+    # Error Update (Non-Standard)
 
     # Reports a non-fatal error to the client.
     # NOTE: Not part of the ACP spec.

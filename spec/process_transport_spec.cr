@@ -60,7 +60,6 @@ describe ACP::ProcessTransport do
   end
 
   it "sets working directory" do
-    # Create a temporary directory for the test
     test_dir = File.join(Dir.tempdir, "acp_test_#{Random.new.hex(4)}")
     Dir.mkdir(test_dir)
 
@@ -77,7 +76,6 @@ describe ACP::ProcessTransport do
       cwd = response.as(JSON::Any)["cwd"].as_s
 
       # Resolve symlinks for comparison (e.g. /tmp -> /private/tmp on macOS)
-      # Note: File.realpath might raise if path doesn't exist, but we just created it.
       real_cwd = File.realpath(cwd)
       real_test_dir = File.realpath(test_dir)
 

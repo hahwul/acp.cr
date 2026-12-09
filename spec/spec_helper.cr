@@ -1,7 +1,7 @@
 require "spec"
 require "../src/acp"
 
-# ─── Helper: In-Memory Transport ──────────────────────────────────────
+# Helper: In-Memory Transport
 #
 # A test transport that uses IO::Memory pairs so we can simulate
 # agent communication without spawning a real process.
@@ -49,7 +49,7 @@ class TestTransport < ACP::Transport
     @incoming.close
   end
 
-  # ─── Test helpers ───────────────────────────────────────────────────
+  # Test helpers
 
   # Simulate the agent sending a message to the client.
   def inject_message(msg : JSON::Any?) : Nil

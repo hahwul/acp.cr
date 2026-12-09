@@ -3,14 +3,12 @@ require "log/spec"
 require "colorize"
 require "../examples/terminal_display"
 
-# ═══════════════════════════════════════════════════════════════════════
 # Regression Specs
 #
 # One section per fixed bug. Each example fails before the corresponding
 # fix and passes after it.
-# ═══════════════════════════════════════════════════════════════════════
 
-# ─── R1: concurrent sends must not interleave within a frame ───────────
+# R1: concurrent sends must not interleave within a frame
 #
 # A write to a pipe can block part-way through and yield to another fiber.
 # `YieldingIO` makes that deterministic: every `write` hands control to
@@ -124,7 +122,7 @@ describe "ACP::Client session/update fallback" do
   end
 end
 
-# ─── R3: extract_id must not coerce unrepresentable JSON-RPC ids ───────
+# R3: extract_id must not coerce unrepresentable JSON-RPC ids
 describe "ACP::Protocol.extract_id (malformed ids)" do
   it "accepts a float that is exactly integral" do
     ACP::Protocol.extract_id(JSON.parse(%({"id": 7.0}))).should eq(7_i64)
@@ -228,7 +226,7 @@ describe "lenient parsing of omitted optional-in-practice fields" do
   end
 end
 
-# ─── R5: AgentMethod must cover every method the client implements ─────
+# R5: AgentMethod must cover every method the client implements
 describe ACP::Protocol::AgentMethod do
   it "defines constants for session/resume and session/close" do
     ACP::Protocol::AgentMethod::SESSION_RESUME.should eq("session/resume")
@@ -258,7 +256,7 @@ describe ACP::Protocol::AgentMethod do
   end
 end
 
-# ─── R6: extension prefixing must be idempotent ────────────────────────
+# R6: extension prefixing must be idempotent
 describe ACP::Protocol::ExtensionMethod do
   it "does not double-prefix an already-prefixed method name" do
     ACP::Protocol::ExtensionMethod.add_prefix("ping").should eq("_ping")
@@ -290,7 +288,7 @@ describe ACP::Protocol::ExtensionMethod do
   end
 end
 
-# ─── R7: ProcessTransport lifecycle ────────────────────────────────────
+# R7: ProcessTransport lifecycle
 describe "ACP::ProcessTransport lifecycle" do
   it "forwards max_line_bytes to the underlying stdio transport" do
     # Emit one line well over the cap, then a small valid one. The oversized
@@ -420,7 +418,7 @@ describe "ACP::Session#close (client state)" do
   end
 end
 
-# ─── R9: file:// URIs must percent-encode / decode ─────────────────────
+# R9: file:// URIs must percent-encode / decode
 describe "ACP::Protocol::ResourceLinkContentBlock file:// URIs" do
   it "leaves an ordinary path untouched" do
     block = ACP::Protocol::ResourceLinkContentBlock.from_path("/path/to/file.txt")
@@ -458,7 +456,7 @@ describe "ACP::Protocol::ResourceLinkContentBlock file:// URIs" do
   end
 end
 
-# ─── R10: non-object JSON-RPC frames must not raise or kill the link ───
+# R10: non-object JSON-RPC frames must not raise or kill the link
 #
 # JSON-RPC 2.0 messages are always objects, and ACP v1 does not use batch
 # (array) requests. Probing a bare array / number / string / bool / null
@@ -512,7 +510,7 @@ describe "ACP::Client dispatch (non-object frames)" do
   end
 end
 
-# ─── R11: malformed agent results must raise an ACP error ──────────────
+# R11: malformed agent results must raise an ACP error
 #
 # JSON-RPC 2.0 §5 requires exactly one of `result` / `error`. A result
 # that is missing, or that does not match the ACP schema, used to escape
@@ -672,7 +670,7 @@ describe "ACP::Client session/update with unusable params" do
   end
 end
 
-# ─── R14: JSON-RPC error responses may carry a `data` member ───────────
+# R14: JSON-RPC error responses may carry a `data` member
 describe "ACP::Client#respond_to_agent_error" do
   it "omits `data` when none is given" do
     transport = TestTransport.new
@@ -706,7 +704,7 @@ describe "ACP::Client#respond_to_agent_error" do
   end
 end
 
-# ─── R15: ACP v1 wire values the library did not know ──────────────────
+# R15: ACP v1 wire values the library did not know
 describe "ACP v1 wire coverage" do
   it "parses the `usage_update` session update" do
     update = ACP::Protocol::SessionUpdate.from_json(
@@ -762,7 +760,7 @@ describe "ACP v1 wire coverage" do
   end
 end
 
-# ─── R16: close must release the IOs even after the stream ended ───────
+# R16: close must release the IOs even after the stream ended
 describe "ACP::StdioTransport#close after the stream ended" do
   it "closes both IOs after the reader hit EOF" do
     reader, agent_out = IO.pipe
@@ -793,7 +791,7 @@ describe "ACP::StdioTransport#close after the stream ended" do
   end
 end
 
-# ─── R17: an out-of-range error code must not raise OverflowError ──────
+# R17: an out-of-range error code must not raise OverflowError
 describe "ACP::JsonRpcError.from_json_any (out-of-range code)" do
   it "falls back to INTERNAL_ERROR for a code outside int32" do
     error = ACP::JsonRpcError.from_json_any(JSON.parse(%({"code":99999999999,"message":"boom"})))
@@ -816,7 +814,7 @@ describe "ACP::JsonRpcError.from_json_any (out-of-range code)" do
   end
 end
 
-# ─── R18: a null `params` must be omitted, not sent ────────────────────
+# R18: a null `params` must be omitted, not sent
 describe "ACP::Client extension messages without params" do
   it "omits `params` from an ext notification" do
     transport = TestTransport.new
@@ -843,7 +841,7 @@ describe "ACP::Client extension messages without params" do
   end
 end
 
-# ─── R19: tool call fields the typed structs dropped ───────────────────
+# R19: tool call fields the typed structs dropped
 describe "ACP v1 tool call fields" do
   it "keeps name, locations, rawInput and rawOutput on a permission request's toolCall" do
     params = ACP::Protocol::RequestPermissionParams.from_json(
@@ -925,7 +923,7 @@ describe "ACP config options with an unrecognized type" do
   end
 end
 
-# ─── R21: session/cancel must answer pending permission requests ─────────
+# R21: session/cancel must answer pending permission requests
 #
 # prompt-turn#cancellation: "The Client MUST respond to all pending
 # `session/request_permission` requests with the `cancelled` outcome."
@@ -988,7 +986,7 @@ describe "ACP::Client#session_cancel with a pending permission request" do
   end
 end
 
-# ─── R22: session_info_update must distinguish `null` from omitted ───────
+# R22: session_info_update must distinguish `null` from omitted
 #
 # session-list#updating-session-metadata: "Omitted fields are left
 # unchanged" but `title` / `updatedAt` "Set to `null` to clear". Both used
@@ -1544,7 +1542,7 @@ describe "ACP::Client agent request handlers" do
   end
 end
 
-# ─── R24: uint32 / uint64 schema fields must decode their full range ────
+# R24: uint32 / uint64 schema fields must decode their full range
 #
 # schema.json: ReadTextFileRequest.line/limit and ToolCallLocation.line are
 # `uint32`, CreateTerminalRequest.outputByteLimit and UsageUpdate.used/size
@@ -1603,7 +1601,7 @@ private def initialized_read_client(transport : SignalingTransport) : ACP::Clien
   client
 end
 
-# ─── R25: a request with `"id": null` must be answered, not dropped ─────
+# R25: a request with `"id": null` must be answered, not dropped
 #
 # JSON-RPC 2.0 §4.1: "A Notification is a Request object without an "id"
 # member." ACP's `RequestId` includes `null`, and the Rust SDK echoes it.
@@ -1659,7 +1657,7 @@ describe "ACP::Client agent request with a null id" do
   end
 end
 
-# ─── R26: unreadable frames get a JSON-RPC error with `"id": null` ──────
+# R26: unreadable frames get a JSON-RPC error with `"id": null`
 #
 # JSON-RPC 2.0 §5: when the id of a request can't be detected (Invalid
 # Request), the error response's id MUST be null; §6: a batch the server
@@ -1737,7 +1735,7 @@ describe "ACP::StdioTransport unparseable input" do
   end
 end
 
-# ─── R27: a handler's JsonRpcError must reach the agent unchanged ───────
+# R27: a handler's JsonRpcError must reach the agent unchanged
 #
 # error#unknown-sessions: "Clients SHOULD respond with -32002 when
 # fs/read_text_file names a file that does not exist, or a terminal/* method
@@ -1801,7 +1799,7 @@ describe "ACP::Client handler JSON-RPC errors" do
   end
 end
 
-# ─── R28: -32002 to session/close is a successful close ─────────────────
+# R28: -32002 to session/close is a successful close
 #
 # session-setup#closing-active-sessions: "Clients SHOULD treat a -32002
 # response to session/close as a successful close." It raised instead, and
@@ -1840,7 +1838,7 @@ describe "ACP::Client#session_close with -32002" do
   end
 end
 
-# ─── R29: a repeated response must not stall the dispatcher ─────────────
+# R29: a repeated response must not stall the dispatcher
 #
 # JSON-RPC 2.0 §5: the Server replies to a request with exactly one
 # Response. The dispatcher pushed every response for a still-registered id

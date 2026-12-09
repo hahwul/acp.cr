@@ -26,7 +26,7 @@ module ACP
   # Logger for transport-level diagnostics.
   Log = ::Log.for("acp.transport")
 
-  # ─── Abstract Transport ───────────────────────────────────────────
+  # Abstract Transport
 
   # Abstract base class for all ACP transports. Subclasses must implement
   # the raw read/write operations; the base class provides the JSON
@@ -75,7 +75,7 @@ module ACP
     abstract def closed? : Bool
   end
 
-  # ─── Stdio Transport ─────────────────────────────────────────────
+  # Stdio Transport
 
   # Implements the ACP transport over a pair of IO objects. In the
   # typical case these are the stdin (for writing) and stdout (for
@@ -376,7 +376,7 @@ module ACP
       @closed
     end
 
-    # ─── Private ────────────────────────────────────────────────────
+    # Private
 
     # Redacts sensitive request parameters and MCP configurations from logs.
     private def redact_frame(message : Hash(String, JSON::Any)) : String
@@ -638,7 +638,7 @@ module ACP
     end
   end
 
-  # ─── Process Transport ──────────────────────────────────────────
+  # Process Transport
 
   # A convenience wrapper that spawns an agent process and creates
   # a `StdioTransport` connected to its stdin/stdout. The agent's

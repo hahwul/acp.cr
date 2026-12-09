@@ -21,7 +21,7 @@ require "./raw_json"
 
 module ACP
   module Protocol
-    # ─── Tool Call Content ────────────────────────────────────────────
+    # Tool Call Content
     # Content produced by a tool call. Uses the "type" discriminator
     # to determine which variant is present.
     #
@@ -49,7 +49,7 @@ module ACP
       getter type : String
     end
 
-    # ─── Standard Content ─────────────────────────────────────────────
+    # Standard Content
     # Wraps a standard ContentBlock (text, images, resources) inside
     # a tool call content item.
     #
@@ -87,7 +87,7 @@ module ACP
       end
     end
 
-    # ─── Diff Content ─────────────────────────────────────────────────
+    # Diff Content
     # File modifications shown as diffs. Shows changes to files in a
     # format suitable for display in the client UI.
     #
@@ -141,7 +141,7 @@ module ACP
       end
     end
 
-    # ─── Terminal Content ─────────────────────────────────────────────
+    # Terminal Content
     # Embeds a terminal created with `terminal/create` by its ID.
     # When embedded in a tool call, the client displays live output
     # as it's generated and continues to display it even after the
@@ -189,7 +189,7 @@ module ACP
       end
     end
 
-    # ─── Tool Call Location ───────────────────────────────────────────
+    # Tool Call Location
     # A file location being accessed or modified by a tool. Enables
     # clients to implement "follow-along" features that track which
     # files the agent is working with in real-time.
@@ -233,7 +233,7 @@ module ACP
       end
     end
 
-    # ─── Terminal Exit Status ─────────────────────────────────────────
+    # Terminal Exit Status
     # Exit status of a terminal command. Used in terminal/output and
     # terminal/wait_for_exit responses.
     #

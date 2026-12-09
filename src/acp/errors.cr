@@ -10,7 +10,7 @@ module ACP
   class Error < Exception
   end
 
-  # ─── Transport Errors ───────────────────────────────────────────────
+  # Transport Errors
 
   # Raised when the underlying transport (stdio, websocket, etc.) fails.
   class TransportError < Error
@@ -34,7 +34,7 @@ module ACP
   class FrameTooLargeError < TransportError
   end
 
-  # ─── Protocol Errors ───────────────────────────────────────────────
+  # Protocol Errors
 
   # Raised on protocol-level issues (version mismatch, bad handshake, etc.)
   class ProtocolError < Error
@@ -59,7 +59,7 @@ module ACP
     end
   end
 
-  # ─── JSON-RPC 2.0 Errors ───────────────────────────────────────────
+  # JSON-RPC 2.0 Errors
 
   # Represents a JSON-RPC 2.0 error returned by the agent.
   # See: https://www.jsonrpc.org/specification#error_object
@@ -207,7 +207,7 @@ module ACP
     end
   end
 
-  # ─── Session Errors ─────────────────────────────────────────────────
+  # Session Errors
 
   # Raised when an operation references a session that doesn't exist
   # or has already been closed.
@@ -227,7 +227,7 @@ module ACP
     end
   end
 
-  # ─── Authentication Errors ─────────────────────────────────────────
+  # Authentication Errors
 
   # Raised when authentication is required but fails or is not provided.
   class AuthenticationError < Error
@@ -236,7 +236,7 @@ module ACP
     end
   end
 
-  # ─── Request Errors ────────────────────────────────────────────────
+  # Request Errors
 
   # Raised when a request times out waiting for a response.
   class RequestTimeoutError < Error

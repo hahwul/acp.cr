@@ -14,7 +14,7 @@ require "json"
 
 module ACP
   module Protocol
-    # ─── Stop Reason ──────────────────────────────────────────────────
+    # Stop Reason
     # Reasons why an agent stops processing a prompt turn.
     # See: https://agentclientprotocol.com/protocol/prompt-turn#stop-reasons
 
@@ -73,7 +73,7 @@ module ACP
       end
     end
 
-    # ─── Tool Kind ────────────────────────────────────────────────────
+    # Tool Kind
     # Categories of tools that can be invoked. Tool kinds help clients
     # choose appropriate icons and optimize display of tool execution.
     # See: https://agentclientprotocol.com/protocol/tool-calls#creating
@@ -157,7 +157,7 @@ module ACP
       end
     end
 
-    # ─── Tool Call Status ─────────────────────────────────────────────
+    # Tool Call Status
     # Execution status of a tool call through its lifecycle.
     # See: https://agentclientprotocol.com/protocol/tool-calls#status
 
@@ -211,7 +211,7 @@ module ACP
       end
     end
 
-    # ─── Permission Option Kind ───────────────────────────────────────
+    # Permission Option Kind
     # The type of permission option presented to the user. Helps clients
     # choose appropriate icons and UI treatment.
     # See: https://agentclientprotocol.com/protocol/tool-calls#permission-options
@@ -265,7 +265,7 @@ module ACP
       end
     end
 
-    # ─── Plan Entry Priority ─────────────────────────────────────────
+    # Plan Entry Priority
     # Priority levels for plan entries. Used to indicate the relative
     # importance or urgency of different tasks in the execution plan.
     # See: https://agentclientprotocol.com/protocol/agent-plan#plan-entries
@@ -314,7 +314,7 @@ module ACP
       end
     end
 
-    # ─── Plan Entry Status ────────────────────────────────────────────
+    # Plan Entry Status
     # Status of a plan entry in the execution flow. Tracks the lifecycle
     # of each task from planning through completion.
     # See: https://agentclientprotocol.com/protocol/agent-plan#plan-entries
@@ -363,7 +363,7 @@ module ACP
       end
     end
 
-    # ─── Session Config Option Category ───────────────────────────────
+    # Session Config Option Category
     # Semantic category for session configuration options. Helps clients
     # provide consistent UX such as keyboard shortcuts, icons, and placement.
     #
@@ -426,7 +426,7 @@ module ACP
       end
     end
 
-    # ─── Role ─────────────────────────────────────────────────────────
+    # Role
     # The sender or recipient of messages and data in a conversation.
     # See: https://agentclientprotocol.com/protocol/schema#role
 
@@ -469,7 +469,7 @@ module ACP
       end
     end
 
-    # ─── ACP Error Codes ──────────────────────────────────────────────
+    # ACP Error Codes
     # Protocol-specific error codes beyond the standard JSON-RPC 2.0 set.
     # These use the reserved range (-32000 to -32099).
     # See: https://agentclientprotocol.com/protocol/schema#errorcode

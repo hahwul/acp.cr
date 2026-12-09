@@ -624,12 +624,10 @@ def build_error_response(id : Int64, code : Int32 = -32600, message : String = "
     JSON
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Protocol Type Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol do
-  # ─── Capabilities ───────────────────────────────────────────────────
+  # Capabilities
 
   describe ACP::Protocol::FsCapabilities do
     it "serializes with correct JSON keys" do
@@ -780,7 +778,7 @@ describe ACP::Protocol do
     end
   end
 
-  # ─── Content Blocks ─────────────────────────────────────────────────
+  # Content Blocks
 
   describe ACP::Protocol::TextContentBlock do
     it "serializes with type discriminator" do
@@ -924,7 +922,7 @@ describe ACP::Protocol do
     end
   end
 
-  # ─── Session Update Types ──────────────────────────────────────────
+  # Session Update Types
 
   describe ACP::Protocol::SessionUpdate do
     # ── ACP Spec Standard Types (using "sessionUpdate" discriminator) ──
@@ -1104,7 +1102,7 @@ describe ACP::Protocol do
     end
   end
 
-  # ─── Method Params & Results ────────────────────────────────────────
+  # Method Params & Results
 
   describe ACP::Protocol::InitializeParams do
     it "serializes with correct JSON keys" do
@@ -1402,7 +1400,7 @@ describe ACP::Protocol do
     end
   end
 
-  # ─── Message Classification ─────────────────────────────────────────
+  # Message Classification
 
   describe ".classify_message" do
     it "classifies a response (id + result)" do
@@ -1443,7 +1441,7 @@ describe ACP::Protocol do
     end
   end
 
-  # ─── Message Builders ──────────────────────────────────────────────
+  # Message Builders
 
   describe ".build_request" do
     it "builds a valid JSON-RPC request with integer ID" do
@@ -1500,9 +1498,7 @@ describe ACP::Protocol do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Error Type Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Error do
   it "is the base error class" do
@@ -1621,9 +1617,7 @@ describe ACP::RequestCancelledError do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Transport Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::StdioTransport do
   it "sends JSON messages as newline-delimited lines" do
@@ -1962,9 +1956,7 @@ describe TestTransport do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Client Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Client do
   describe "#initialize" do
@@ -2660,7 +2652,6 @@ describe ACP::Client do
       result = client.session_prompt_text("Hello!")
       result.stop_reason.should eq("end_turn")
 
-      # Verify the prompt message structure
       prompt_req = transport.sent_messages.find { |msg| msg["method"]?.try(&.as_s?) == "session/prompt" }
       prompt_req.should_not be_nil
       params = prompt_req.as(JSON::Any)["params"]
@@ -2768,7 +2759,6 @@ describe ACP::Client do
       result.sessions.should be_empty
       result.has_more?.should be_false
 
-      # Verify params were sent correctly
       list_req = transport.sent_messages.find { |msg| msg["method"]?.try(&.as_s?) == "session/list" }
       list_req.should_not be_nil
       params = list_req.as(JSON::Any)["params"]
@@ -2849,7 +2839,6 @@ describe ACP::Client do
       transport.clear_sent
       client.session_cancel
 
-      # Verify the cancel notification
       cancel_msg = transport.last_sent
       cancel_msg.should_not be_nil
       cancel = cancel_msg.as(JSON::Any)
@@ -3086,7 +3075,6 @@ describe ACP::Client do
 
       sleep 50.milliseconds
 
-      # Check that the client sent a response
       response = transport.sent_messages.find { |msg| msg["id"]?.try(&.as_s?) == "perm-1" }
       response.should_not be_nil
       response.as(JSON::Any)["result"]["outcome"].should eq(JSON.parse(%({"outcome":"selected","optionId":"allow_once"})))
@@ -3254,9 +3242,7 @@ describe ACP::Client do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Session Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 # Helper to create a fully initialized client with a session
 def setup_client_with_session(*, session_capabilities : String? = nil)
@@ -3748,9 +3734,7 @@ describe ACP::Session do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # PromptBuilder Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::PromptBuilder do
   it "starts empty" do
@@ -3813,9 +3797,7 @@ describe ACP::PromptBuilder do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Version Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP do
   it "has a version constant" do
@@ -3851,9 +3833,7 @@ describe ACP do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Integration-style Specs (Full flow without real agent)
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Full ACP flow simulation" do
   it "completes a full initialize → session → prompt cycle" do
@@ -3965,7 +3945,6 @@ describe "Full ACP flow simulation" do
     result = session.prompt("Say hello")
     result.stop_reason.should eq("end_turn")
 
-    # Verify we received the expected stream of updates
     # Give a moment for all updates to be processed
     sleep 50.milliseconds
 
@@ -3977,7 +3956,6 @@ describe "Full ACP flow simulation" do
     full_message = chunks.map { |chunk| chunk.as(ACP::Protocol::AgentMessageChunkUpdate).text }.join
     full_message.should eq("Hello, world!")
 
-    # Verify message start and end
     updates_received.any?(ACP::Protocol::AgentMessageStartUpdate).should be_true
     updates_received.any?(ACP::Protocol::AgentMessageEndUpdate).should be_true
 
@@ -4061,7 +4039,6 @@ describe "Full ACP flow simulation" do
     result.stop_reason.should eq("end_turn")
     permission_requests_received.should eq(1)
 
-    # Verify the permission response was sent back
     perm_response = transport.sent_messages.find { |msg| msg["id"]?.try(&.as_s?) == "perm-req-1" }
     perm_response.should_not be_nil
     perm_response.as(JSON::Any)["result"]["outcome"].should eq(JSON.parse(%({"outcome":"selected","optionId":"allow_once"})))
@@ -4070,9 +4047,7 @@ describe "Full ACP flow simulation" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Protocol Enum Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::StopReason do
   it "serializes to wire-format strings" do
@@ -4231,9 +4206,7 @@ describe ACP::Protocol::Role do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Tool Call Content Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::ToolCallContent do
   describe "ToolCallContentBlock" do
@@ -4390,9 +4363,7 @@ describe ACP::Protocol::TerminalExitStatus do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Client Method Type Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::ReadTextFileParams do
   it "serializes with correct camelCase keys" do
@@ -4565,9 +4536,7 @@ describe ACP::Protocol::ClientMethod do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # ACP Error Code Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::ErrorCode do
   it "defines standard JSON-RPC 2.0 error codes" do
@@ -4598,9 +4567,7 @@ describe ACP::JsonRpcError do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # SessionUpdate config_options_update alias Spec
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "SessionUpdate config_options_update alias" do
   it "parses config_option_update (schema name)" do
@@ -4632,9 +4599,7 @@ describe "SessionUpdate config_options_update alias" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Typed Client Method Handler Dispatch Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Client typed handler dispatch" do
   it "dispatches fs/read_text_file to typed handler" do
@@ -4679,7 +4644,6 @@ describe "Client typed handler dispatch" do
     handler_called.should be_true
     received_path.should eq("/home/user/main.py")
 
-    # Verify the response was sent back
     response = transport.sent_messages.find { |msg| msg["id"]?.try(&.as_s?) == "agent-req-1" }
     response.should_not be_nil
     response.as(JSON::Any)["result"]["content"].as_s.should eq("file content here")
@@ -4853,12 +4817,10 @@ describe "Client typed handler dispatch" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Extension Method Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Extension Methods" do
-  # ─── ExtensionMethod Helpers ──────────────────────────────────────
+  # ExtensionMethod Helpers
 
   describe ACP::Protocol::ExtensionMethod do
     it "detects extension methods by prefix" do
@@ -4880,7 +4842,7 @@ describe "Extension Methods" do
     end
   end
 
-  # ─── ExtRequest / ExtResponse / ExtNotification Types ─────────────
+  # ExtRequest / ExtResponse / ExtNotification Types
 
   describe ACP::Protocol::ExtRequest do
     it "creates with method and params" do
@@ -4938,7 +4900,7 @@ describe "Extension Methods" do
     end
   end
 
-  # ─── Client ext_method ────────────────────────────────────────────
+  # Client ext_method
 
   describe "Client#ext_method" do
     it "sends extension request with _ prefix on wire" do
@@ -4969,7 +4931,7 @@ describe "Extension Methods" do
     end
   end
 
-  # ─── Client ext_notification ──────────────────────────────────────
+  # Client ext_notification
 
   describe "Client#ext_notification" do
     it "sends extension notification with _ prefix on wire" do
@@ -5001,7 +4963,7 @@ describe "Extension Methods" do
     end
   end
 
-  # ─── Extension method dispatching (agent → client) ────────────────
+  # Extension method dispatching (agent → client)
 
   describe "Extension method dispatching" do
     it "routes extension requests to on_agent_request handler" do
@@ -5093,7 +5055,7 @@ describe "Extension Methods" do
     end
   end
 
-  # ─── Session extension methods ────────────────────────────────────
+  # Session extension methods
 
   describe "Session extension methods" do
     it "delegates ext_method to client" do
@@ -5194,9 +5156,7 @@ describe "Extension Methods" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Agent Method Constants Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::AgentMethod do
   it "has correct method name constants" do
@@ -5228,9 +5188,7 @@ describe ACP::Protocol::AgentMethod do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # ContentChunk Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::ContentChunk do
   it "wraps a text content block" do
@@ -5305,9 +5263,7 @@ describe "ChunkUpdate#to_content_chunk" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # ConfigOptionGroup Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe ACP::Protocol::ConfigOptionGroup do
   it "creates a group with values" do
@@ -5474,9 +5430,7 @@ describe "ConfigOption with groups" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Type Aliases Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Type aliases" do
   it "SessionConfigSelectOption is alias for ConfigOptionValue" do
@@ -5495,9 +5449,7 @@ describe "Type aliases" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # build_notification_raw Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Protocol.build_notification_raw" do
   it "builds a notification with raw JSON params" do
@@ -5510,9 +5462,7 @@ describe "Protocol.build_notification_raw" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Typed Accessor Specs — ToolCallUpdate
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "ToolCallUpdate typed accessors" do
   describe "#typed_content" do
@@ -5602,9 +5552,7 @@ describe "ToolCallUpdate typed accessors" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Typed Accessor Specs — ToolCallStatusUpdate
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "ToolCallStatusUpdate typed accessors" do
   describe "#typed_content" do
@@ -5661,9 +5609,7 @@ describe "ToolCallStatusUpdate typed accessors" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Typed Accessor Specs — ConfigOptionUpdate
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "ConfigOptionUpdate typed accessors" do
   describe "#typed_config_options" do
@@ -5725,9 +5671,7 @@ describe "ConfigOptionUpdate typed accessors" do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # ErrorCode references JsonRpcError constants
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Protocol::ErrorCode references JsonRpcError" do
   it "PARSE_ERROR matches JsonRpcError::PARSE_ERROR" do
@@ -5766,7 +5710,7 @@ describe "Protocol::ErrorCode references JsonRpcError" do
   end
 end
 
-# ─── SessionInfo ───────────────────────────────────────────────────────
+# SessionInfo
 
 describe ACP::Protocol::SessionInfo do
   it "deserializes from JSON with all fields" do
@@ -5796,7 +5740,7 @@ describe ACP::Protocol::SessionInfo do
   end
 end
 
-# ─── SessionListParams / SessionListResult ─────────────────────────────
+# SessionListParams / SessionListResult
 
 describe ACP::Protocol::SessionListParams do
   it "serializes with optional fields" do
@@ -5844,7 +5788,7 @@ describe ACP::Protocol::SessionListResult do
   end
 end
 
-# ─── SessionCapabilities with list ─────────────────────────────────────
+# SessionCapabilities with list
 
 describe ACP::Protocol::SessionCapabilities do
   it "deserializes with list capability present" do
@@ -5884,7 +5828,7 @@ describe ACP::Protocol::SessionCapabilities do
   end
 end
 
-# ─── SessionInfoUpdate ─────────────────────────────────────────────────
+# SessionInfoUpdate
 
 describe ACP::Protocol::SessionInfoUpdate do
   it "deserializes from JSON" do
@@ -5912,7 +5856,7 @@ describe ACP::Protocol::SessionInfoUpdate do
   end
 end
 
-# ─── AgentMethod includes session/list ─────────────────────────────────
+# AgentMethod includes session/list
 
 describe ACP::Protocol::AgentMethod do
   it "recognizes session/list as a known method" do
@@ -5924,9 +5868,7 @@ describe ACP::Protocol::AgentMethod do
   end
 end
 
-# ═══════════════════════════════════════════════════════════════════════
 # Edge Case Specs
-# ═══════════════════════════════════════════════════════════════════════
 
 describe "Edge Cases" do
   describe "classify_message with malformed messages" do

@@ -21,7 +21,7 @@ require "./raw_json"
 
 module ACP
   module Protocol
-    # ─── Client Capabilities ──────────────────────────────────────────
+    # Client Capabilities
 
     # File-system capabilities the client can provide to the agent.
     # See: https://agentclientprotocol.com/protocol/file-system
@@ -347,7 +347,7 @@ module ACP
       def_equals_and_hash @fs, @terminal, @session, @elicitation, @plan, @subagents, @auth, metadata_comparison
     end
 
-    # ─── Agent Capabilities ───────────────────────────────────────────
+    # Agent Capabilities
 
     # Describes which prompt content types the agent can accept.
     # As a baseline, all Agents MUST support ContentBlock::Text and
@@ -766,7 +766,7 @@ module ACP
         @auth, @providers, metadata_comparison
     end
 
-    # ─── Info Structs ─────────────────────────────────────────────────
+    # Info Structs
 
     # Metadata about the client, sent during `initialize`.
     # See: https://agentclientprotocol.com/protocol/initialization#implementation-information
@@ -821,7 +821,7 @@ module ACP
       end
     end
 
-    # ─── MCP Server References ───────────────────────────────────────
+    # MCP Server References
 
     # Environment variable to set when launching an MCP server.
     struct EnvVariable
@@ -1007,7 +1007,7 @@ module ACP
       end
     end
 
-    # ─── Auth Method ──────────────────────────────────────────────────
+    # Auth Method
 
     # Describes an Agent-managed authentication method for `authenticate`.
     # See: https://agentclientprotocol.com/protocol/v1/authentication
