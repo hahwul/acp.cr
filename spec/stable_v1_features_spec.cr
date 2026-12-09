@@ -1,10 +1,8 @@
 require "./spec_helper"
 
-# ═══════════════════════════════════════════════════════════════════════
 # Stable v1 features added for schema 1.31: session/delete, logout,
 # elicitation, systemPrompt, additionalDirectories, session notices,
 # compaction, boolean config options and `$/cancel_request`.
-# ═══════════════════════════════════════════════════════════════════════
 
 # Answers each client request from a per-method table (a `result` or an
 # `error` JSON object), so tests can drive request/response methods inline.

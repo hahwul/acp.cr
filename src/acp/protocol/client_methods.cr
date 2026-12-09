@@ -29,11 +29,9 @@ require "./tool_call_content"
 
 module ACP
   module Protocol
-    # ═══════════════════════════════════════════════════════════════════
     # File System Methods
-    # ═══════════════════════════════════════════════════════════════════
 
-    # ─── fs/read_text_file ────────────────────────────────────────────
+    # fs/read_text_file
     # Reads content from a text file in the client's file system,
     # including unsaved changes in the editor.
     #
@@ -84,7 +82,7 @@ module ACP
       end
     end
 
-    # ─── fs/write_text_file ───────────────────────────────────────────
+    # fs/write_text_file
     # Writes content to a text file in the client's file system.
     # The client MUST create the file if it doesn't exist.
     #
@@ -129,11 +127,9 @@ module ACP
       end
     end
 
-    # ═══════════════════════════════════════════════════════════════════
     # Terminal Methods
-    # ═══════════════════════════════════════════════════════════════════
 
-    # ─── terminal/create ──────────────────────────────────────────────
+    # terminal/create
     # Executes a command in a new terminal. Returns a TerminalId that
     # can be used with other terminal methods.
     #
@@ -268,7 +264,7 @@ module ACP
       end
     end
 
-    # ─── terminal/output ──────────────────────────────────────────────
+    # terminal/output
     # Gets the terminal output and exit status without waiting for
     # the command to complete.
     #
@@ -326,7 +322,7 @@ module ACP
       end
     end
 
-    # ─── terminal/release ─────────────────────────────────────────────
+    # terminal/release
     # Releases a terminal. The command is killed if it hasn't exited yet.
     # After release, the TerminalId can no longer be used with other
     # terminal/* methods.
@@ -365,7 +361,7 @@ module ACP
       end
     end
 
-    # ─── terminal/wait_for_exit ───────────────────────────────────────
+    # terminal/wait_for_exit
     # Waits for the terminal command to exit and returns its exit status.
     #
     # See: https://agentclientprotocol.com/protocol/terminals#waiting-for-exit
@@ -423,7 +419,7 @@ module ACP
       end
     end
 
-    # ─── terminal/kill ────────────────────────────────────────────────
+    # terminal/kill
     # Kills the terminal command without releasing the terminal.
     # The TerminalId remains valid and can be used with other methods.
     # The Agent MUST still call `terminal/release` when done.
@@ -462,9 +458,7 @@ module ACP
       end
     end
 
-    # ═══════════════════════════════════════════════════════════════════
     # Elicitation Methods
-    # ═══════════════════════════════════════════════════════════════════
     # See: https://agentclientprotocol.com/protocol/v1/elicitation
 
     # :nodoc:
@@ -732,7 +726,7 @@ module ACP
       def_equals_and_hash @schema_type, @title, @description, @properties, @required, metadata_comparison
     end
 
-    # ─── elicitation/create ───────────────────────────────────────────
+    # elicitation/create
     # Asks the user for structured input (form mode) or for consent to open
     # an out-of-band URL (URL mode). Only sent for a mode the client
     # advertised in `clientCapabilities.elicitation`; the client answers any
@@ -915,7 +909,7 @@ module ACP
       end
     end
 
-    # ─── elicitation/complete ─────────────────────────────────────────
+    # elicitation/complete
     # Notification that the out-of-band interaction of a URL elicitation
     # finished. Clients MUST ignore unknown or already-completed IDs.
 
@@ -940,7 +934,7 @@ module ACP
       end
     end
 
-    # ─── Agent Method Names ───────────────────────────────────────────
+    # Agent Method Names
     # Constants for all agent method names (client → agent requests),
     # matching the Rust SDK's `AGENT_METHOD_NAMES`.
     # See: https://agentclientprotocol.com/protocol/overview
@@ -1002,7 +996,7 @@ module ACP
       end
     end
 
-    # ─── Extension Method Helpers ─────────────────────────────────────
+    # Extension Method Helpers
     # Extension methods in ACP are prefixed with `_`. These helpers
     # detect and strip the prefix for dispatch.
     # See: https://agentclientprotocol.com/protocol/extensibility
@@ -1037,7 +1031,7 @@ module ACP
       end
     end
 
-    # ─── Client Method Names ──────────────────────────────────────────
+    # Client Method Names
     # Constants for all client method names, for use in dispatching
     # and handler registration.
 
@@ -1093,7 +1087,7 @@ module ACP
       end
     end
 
-    # ─── Proxy Method Names ───────────────────────────────────────────
+    # Proxy Method Names
 
     # Methods exchanged between an ACP conductor and a proxy component.
     module ProxyMethod
@@ -1104,7 +1098,7 @@ module ACP
       SUCCESSOR = "proxy/successor"
     end
 
-    # ─── Protocol Method Names ────────────────────────────────────────
+    # Protocol Method Names
 
     # Protocol-level methods either side may send (`$/`-prefixed).
     module ProtocolMethod

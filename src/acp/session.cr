@@ -41,7 +41,7 @@ module ACP
     # Whether this session has been explicitly cancelled or closed.
     getter? closed : Bool = false
 
-    # ─── Factory Methods ──────────────────────────────────────────────
+    # Factory Methods
 
     # Creates a new session via `session/new`.
     #
@@ -112,7 +112,7 @@ module ACP
       client.session_list(cwd: cwd, cursor: cursor, archived: archived)
     end
 
-    # ─── Constructor ──────────────────────────────────────────────────
+    # Constructor
 
     # Direct constructor. Prefer `Session.create` or `Session.load`.
     def initialize(
@@ -124,7 +124,7 @@ module ACP
       @client.seed_session_choices(@id, modes, config_options) if modes || config_options
     end
 
-    # ─── Prompt Methods ───────────────────────────────────────────────
+    # Prompt Methods
 
     # Sends a prompt with an array of content blocks and waits for
     # the agent's response. Session update notifications will be
@@ -172,7 +172,7 @@ module ACP
       prompt(builder.build)
     end
 
-    # ─── Cancel ───────────────────────────────────────────────────────
+    # Cancel
 
     # Sends a `session/cancel` notification to abort the current
     # operation in this session. This is fire-and-forget.
@@ -186,7 +186,7 @@ module ACP
       @client.subagents(@id)
     end
 
-    # ─── Mode ─────────────────────────────────────────────────────────
+    # Mode
 
     # Switches the session to the specified mode.
     #
@@ -202,7 +202,7 @@ module ACP
       modes.try(&.available_modes.map(&.id)) || [] of String
     end
 
-    # ─── Config Options ───────────────────────────────────────────────
+    # Config Options
 
     # Changes a session configuration option.
     #
@@ -216,7 +216,7 @@ module ACP
       @client.session_set_config_option(config_id, value, @id)
     end
 
-    # ─── Extension Methods ────────────────────────────────────────────
+    # Extension Methods
     # Extension methods provide a way to add custom functionality while
     # maintaining protocol compatibility. Method names are prefixed with
     # `_` on the wire automatically.
@@ -252,7 +252,7 @@ module ACP
       @client.ext_notification(method, params)
     end
 
-    # ─── State ────────────────────────────────────────────────────────
+    # State
 
     # Reads the Agent's session status, including after a local close.
     def status(*, meta : Hash(String, JSON::Any)? = nil) : Protocol::SessionStatusResult
@@ -364,7 +364,7 @@ module ACP
       to_s(io)
     end
 
-    # ─── Private ──────────────────────────────────────────────────────
+    # Private
 
     private def ensure_open! : Nil
       raise InvalidStateError.new("Session #{@id} is closed") if @closed
@@ -372,7 +372,7 @@ module ACP
     end
   end
 
-  # ─── Prompt Builder ─────────────────────────────────────────────────
+  # Prompt Builder
 
   # A small DSL helper for constructing arrays of content blocks in
   # a readable way. Used by `Session#prompt(&block)`.

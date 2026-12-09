@@ -26,7 +26,7 @@ module ACP
     # Type alias for JSON-RPC message IDs (integer or string).
     alias RequestId = Int64 | String
 
-    # ─── JSON-RPC 2.0 Core Structures ─────────────────────────────────
+    # JSON-RPC 2.0 Core Structures
 
     # A JSON-RPC 2.0 error object, returned inside error responses.
     struct JsonRpcErrorObject
@@ -124,7 +124,7 @@ module ACP
       end
     end
 
-    # ─── Initialize Method ────────────────────────────────────────────
+    # Initialize Method
     # See: https://agentclientprotocol.com/protocol/initialization
 
     # Params for the `initialize` method (Client → Agent).
@@ -231,7 +231,7 @@ module ACP
       end
     end
 
-    # ─── Authenticate Method ──────────────────────────────────────────
+    # Authenticate Method
     # See: https://agentclientprotocol.com/protocol/initialization
 
     # Params for the `authenticate` method (Client → Agent).
@@ -267,7 +267,7 @@ module ACP
       def_equals_and_hash metadata_comparison
     end
 
-    # ─── Logout Method ────────────────────────────────────────────────
+    # Logout Method
     # See: https://agentclientprotocol.com/protocol/v1/authentication#logging-out
 
     # Params for the `logout` method (Client → Agent).
@@ -296,7 +296,7 @@ module ACP
       def_equals_and_hash metadata_comparison
     end
 
-    # ─── System Prompt ────────────────────────────────────────────────
+    # System Prompt
     # See: https://agentclientprotocol.com/protocol/v1/session-setup#system-prompt
 
     # Client-supplied system-level instructions for `session/new`,
@@ -336,7 +336,7 @@ module ACP
       def_equals_and_hash @mode, @content, metadata_comparison
     end
 
-    # ─── Session/New Method ───────────────────────────────────────────
+    # Session/New Method
     # See: https://agentclientprotocol.com/protocol/session-setup#creating-a-session
 
     # :nodoc:
@@ -463,7 +463,7 @@ module ACP
       def_equals_and_hash @cwd, @mcp_servers_wire, @additional_directories, @system_prompt, @config_options, metadata_comparison
     end
 
-    # ─── Session Mode Types ───────────────────────────────────────────
+    # Session Mode Types
     # See: https://agentclientprotocol.com/protocol/session-modes
 
     # A mode the agent can operate in.
@@ -520,7 +520,7 @@ module ACP
       end
     end
 
-    # ─── Session Config Option Types ──────────────────────────────────
+    # Session Config Option Types
     # See: https://agentclientprotocol.com/protocol/session-config-options
 
     # A possible value for a session configuration option.
@@ -837,7 +837,7 @@ module ACP
       end
     end
 
-    # ─── Session/New Result ───────────────────────────────────────────
+    # Session/New Result
 
     # Result of the `session/new` method (Agent → Client).
     struct SessionNewResult
@@ -874,7 +874,7 @@ module ACP
       end
     end
 
-    # ─── SessionInfo ─────────────────────────────────────────────────
+    # SessionInfo
     # Metadata about a session, returned by `session/list`.
     # See: https://agentclientprotocol.com/protocol/v1/session-list
 
@@ -976,7 +976,7 @@ module ACP
       end
     end
 
-    # ─── Session/List Method ─────────────────────────────────────────
+    # Session/List Method
     # See: https://agentclientprotocol.com/protocol/v1/session-list
 
     # Params for the `session/list` method (Client → Agent).
@@ -1080,7 +1080,7 @@ module ACP
       end
     end
 
-    # ─── Session/Load Method ──────────────────────────────────────────
+    # Session/Load Method
     # See: https://agentclientprotocol.com/protocol/session-setup#loading-sessions
 
     # Params for the `session/load` method (Client → Agent).
@@ -1156,7 +1156,7 @@ module ACP
       # Use the id you passed to `Client#session_load` / `Session.load`.
     end
 
-    # ─── Session/Resume Method ────────────────────────────────────────
+    # Session/Resume Method
     # See: https://agentclientprotocol.com/protocol/session-setup#resuming-sessions
 
     # Params for the `session/resume` method (Client → Agent).
@@ -1230,7 +1230,7 @@ module ACP
       end
     end
 
-    # ─── Session/Close Method ─────────────────────────────────────────
+    # Session/Close Method
     # See: https://agentclientprotocol.com/protocol/session-setup#closing-active-sessions
 
     # Params for the `session/close` method (Client → Agent).
@@ -1263,7 +1263,7 @@ module ACP
       end
     end
 
-    # ─── Session/Delete Method ────────────────────────────────────────
+    # Session/Delete Method
     # See: https://agentclientprotocol.com/protocol/v1/session-delete
 
     # Params for the `session/delete` method (Client → Agent).
@@ -1293,7 +1293,7 @@ module ACP
       end
     end
 
-    # ─── Session/Prompt Method ────────────────────────────────────────
+    # Session/Prompt Method
     # See: https://agentclientprotocol.com/protocol/prompt-turn
 
     # Params for the `session/prompt` method (Client → Agent).
@@ -1340,7 +1340,7 @@ module ACP
       end
     end
 
-    # ─── Session/Cancel Notification ──────────────────────────────────
+    # Session/Cancel Notification
     # See: https://agentclientprotocol.com/protocol/prompt-turn#cancellation
 
     # Params for the `session/cancel` notification (Client → Agent).
@@ -1360,7 +1360,7 @@ module ACP
       def_equals_and_hash @session_id, metadata_comparison
     end
 
-    # ─── Session/SetMode Method ───────────────────────────────────────
+    # Session/SetMode Method
     # See: https://agentclientprotocol.com/protocol/session-modes#from-the-client
 
     # Params for the `session/set_mode` method (Client → Agent).
@@ -1397,7 +1397,7 @@ module ACP
       end
     end
 
-    # ─── Session/SetConfigOption Method ───────────────────────────────
+    # Session/SetConfigOption Method
     # See: https://agentclientprotocol.com/protocol/session-config-options#from-the-client
 
     # Params for the `session/set_config_option` method (Client → Agent).
@@ -1460,7 +1460,7 @@ module ACP
       end
     end
 
-    # ─── Session/RequestPermission (Agent → Client) ───────────────────
+    # Session/RequestPermission (Agent → Client)
     # See: https://agentclientprotocol.com/protocol/tool-calls#requesting-permission
 
     # A single permission option the client can choose from.
@@ -1709,7 +1709,7 @@ module ACP
       end
     end
 
-    # ─── $/cancel_request Notification ────────────────────────────────
+    # $/cancel_request Notification
     # See: https://agentclientprotocol.com/protocol/v1/cancellation
 
     # Params for the `$/cancel_request` notification (either direction).
@@ -1743,7 +1743,7 @@ module ACP
       end
     end
 
-    # ─── Extension Types ──────────────────────────────────────────────
+    # Extension Types
     # Extension methods provide a way to add custom functionality while
     # maintaining protocol compatibility. Extension method names are
     # prefixed with `_` on the wire.
@@ -1817,7 +1817,7 @@ module ACP
       end
     end
 
-    # ─── Utility: Build JSON-RPC Messages ─────────────────────────────
+    # Utility: Build JSON-RPC Messages
 
     # Creates a new JSON-RPC 2.0 message hash with the "jsonrpc" field set.
     private def self.new_message : Hash(String, JSON::Any)

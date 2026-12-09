@@ -59,7 +59,7 @@ module ACP
   # name and raw params.
   alias NotificationHandler = (String, JSON::Any?) -> Nil
 
-  # ─── Typed Client Method Handlers ─────────────────────────────────
+  # Typed Client Method Handlers
   # These aliases provide strongly-typed handlers for agent-initiated
   # client methods (fs/*, terminal/*), as defined in the ACP spec.
   # See: https://agentclientprotocol.com/protocol/file-system
@@ -165,7 +165,7 @@ module ACP
       @pending_mutex.synchronize { @session_choices.seed(session_id, modes, options) unless @disconnected }
     end
 
-    # ─── Configuration ──────────────────────────────────────────────
+    # Configuration
 
     # Client capabilities to advertise during initialization.
     property client_capabilities : Protocol::ClientCapabilities
@@ -184,7 +184,7 @@ module ACP
     # Resolves custom system prompt modes advertised through an ACP extension.
     property on_system_prompt_mode : Protocol::SystemPromptModeResolver?
 
-    # ─── Callbacks ──────────────────────────────────────────────────
+    # Callbacks
 
     # Callback invoked for every `session/update` notification.
     # Set this to handle streaming agent responses, tool calls, etc.
@@ -206,7 +206,7 @@ module ACP
     # Callback for draft authentication status changes from the Agent.
     property on_auth_status_update : (Protocol::AuthStatusUpdateParams -> Nil)?
 
-    # ─── Typed Client Method Handlers ───────────────────────────────
+    # Typed Client Method Handlers
     # These handlers are invoked when the agent calls the corresponding
     # client method. Register them to provide file system and terminal
     # access to the agent. If a handler is not set but the corresponding
@@ -258,7 +258,7 @@ module ACP
     # matching notifications go to `on_notification`.
     property on_elicitation_complete : ElicitationCompleteHandler?
 
-    # ─── Internal State ─────────────────────────────────────────────
+    # Internal State
 
     # Monotonically increasing request ID counter.
     @next_id : Int64 = 1_i64
@@ -472,7 +472,7 @@ module ACP
     # of the transport (EOF, transport error, or protocol corruption).
     @user_closed : Bool = false
 
-    # ─── Constructor ────────────────────────────────────────────────
+    # Constructor
 
     # Creates a new ACP client connected to the given transport.
     #
@@ -518,7 +518,7 @@ module ACP
       @pending_mutex.synchronize { @v2_initialization_result }
     end
 
-    # ─── Lifecycle ──────────────────────────────────────────────────
+    # Lifecycle
 
     # Performs the ACP `initialize` handshake with the agent.
     #
@@ -1392,7 +1392,7 @@ module ACP
       result
     end
 
-    # ─── Extension Methods ────────────────────────────────────────────
+    # Extension Methods
     # Extension methods provide a way to add custom functionality while
     # maintaining protocol compatibility. Method names are prefixed with
     # `_` on the wire automatically.
@@ -1457,7 +1457,7 @@ module ACP
       @state == ClientState::SessionActive && @session_id != nil
     end
 
-    # ─── Low-Level API ──────────────────────────────────────────────
+    # Low-Level API
 
     # Sends a JSON-RPC request and waits for the response.
     #
@@ -1617,7 +1617,7 @@ module ACP
       ClientLog.debug { "Sent error response to agent request id=#{id} code=#{code}" }
     end
 
-    # ─── Private Methods ────────────────────────────────────────────
+    # Private Methods
 
     protected def send_choice_request(method : String, params : JSON::Serializable, type : T.class) : T forall T
       response = send_exact_request(method, params, validate_choice: true)
@@ -2152,7 +2152,7 @@ module ACP
       end
     end
 
-    # ─── Dispatcher ─────────────────────────────────────────────────
+    # Dispatcher
 
     # Starts the background dispatcher fiber that reads messages from
     # the transport and routes them to the appropriate handler.

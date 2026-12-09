@@ -1,14 +1,12 @@
 require "./spec_helper"
 
-# ═══════════════════════════════════════════════════════════════════════
 # Stability Hardening Regression Specs
 #
 # These guard against TypeCastError / raw crashes on malformed input.
 # Each example fails before the corresponding hardening fix and passes
 # after it.
-# ═══════════════════════════════════════════════════════════════════════
 
-# ─── F1: ChunkContentHelper#text with a non-string "text" value ─────────
+# F1: ChunkContentHelper#text with a non-string "text" value
 describe "ChunkContentHelper#text (malformed text value)" do
   it "does not raise TypeCastError when 'text' is a number" do
     update = ACP::Protocol::AgentMessageChunkUpdate.new(JSON.parse(%({"text": 123})))
@@ -27,7 +25,7 @@ describe "ChunkContentHelper#text (malformed text value)" do
   end
 end
 
-# ─── F2: McpServerParser.from_json_any with non-object input ────────────
+# F2: McpServerParser.from_json_any with non-object input
 describe "ACP::Protocol::McpServerParser.from_json_any (non-object input)" do
   it "does not raise TypeCastError for an array JSON value" do
     value = JSON.parse("[1, 2, 3]")
@@ -51,7 +49,7 @@ describe "ACP::Protocol::McpServerParser.from_json_any (non-object input)" do
   end
 end
 
-# ─── F3: McpServerParser.array_from_json with non-array input ───────────
+# F3: McpServerParser.array_from_json with non-array input
 describe "ACP::Protocol::McpServerParser.array_from_json (non-array input)" do
   it "returns an empty array for a scalar JSON value instead of raising" do
     result = ACP::Protocol::McpServerParser.array_from_json(JSON.parse("42"))

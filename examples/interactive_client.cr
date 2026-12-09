@@ -34,7 +34,7 @@
 require "./terminal_display"
 require "colorize"
 
-# ─── Configuration ──────────────────────────────────────────────────
+# Configuration
 
 LOG_LEVEL   = ENV.fetch("ACP_LOG_LEVEL", "warn")
 SESSION_CWD = ENV.fetch("ACP_CWD", Dir.current)
@@ -52,7 +52,7 @@ log_severity = case LOG_LEVEL.downcase
 
 ::Log.setup(log_severity, ExampleTerminal.log_backend(STDERR))
 
-# ─── Terminal Helpers ───────────────────────────────────────────────
+# Terminal Helpers
 
 module Term
   # Prints a styled header line.
@@ -226,7 +226,7 @@ module Term
   end
 end
 
-# ─── Validate Arguments ────────────────────────────────────────────
+# Validate Arguments
 
 if ARGV.empty?
   ExampleTerminal.puts STDERR, "Usage: crystal run examples/interactive_client.cr -- <agent-command> [args...]"
@@ -245,7 +245,7 @@ end
 agent_command = ARGV[0]
 agent_args = ARGV.size > 1 ? ARGV[1..] : [] of String
 
-# ─── Signal Handling ────────────────────────────────────────────────
+# Signal Handling
 
 # We use a channel to communicate cancel signals from the signal handler
 # to the main loop. This avoids re-entrant issues with the client.
@@ -269,14 +269,13 @@ Process.on_terminate do
   end
 end
 
-# ─── Main ───────────────────────────────────────────────────────────
+# Main
 
 Term.header("ACP Interactive Client v#{ACP::VERSION}")
 Term.info("Agent: #{agent_command} #{agent_args.join(" ")}")
 Term.info("CWD:   #{SESSION_CWD}")
 Term.info("Timeout: #{TIMEOUT ? "#{TIMEOUT}s" : "none"}")
 
-# Step 1: Spawn the agent process and create the transport.
 Term.info("Spawning agent process...")
 
 begin
@@ -287,7 +286,6 @@ rescue ex
   exit(1)
 end
 
-# Step 2: Create the client.
 client = ACP::Client.new(
   transport,
   client_name: "acp-crystal-interactive",
@@ -309,7 +307,6 @@ client.on_disconnect = -> do
   nil
 end
 
-# Step 3: Set up the session update handler.
 # This displays streamed content from the agent in real time.
 current_message = IO::Memory.new
 in_message = false
@@ -346,7 +343,6 @@ client.on_update = ->(update : ACP::Protocol::SessionUpdateParams) do
   nil
 end
 
-# Step 4: Handle permission requests one at a time on stdin.
 permission_prompt = Mutex.new
 client.on_request_permission = ->(request : ACP::Protocol::RequestPermissionParams) do
   permission_prompt.synchronize do
@@ -382,7 +378,6 @@ client.on_agent_request = ->(method : String, params : JSON::Any) do
   raise "Client does not handle method: #{method}"
 end
 
-# Step 5: Initialize the connection.
 Term.info("Initializing connection...")
 
 begin
@@ -420,7 +415,6 @@ rescue ex : Exception
   exit(1)
 end
 
-# Step 6: Handle authentication if required.
 if (ir = init_result) && (raw_methods = ir.auth_methods) && !raw_methods.empty?
   # Parse leniently: reaching into the raw JSON (`entry.as_h["id"].as_s`)
   # raises on any agent whose authMethods entry isn't shaped exactly as
@@ -464,7 +458,6 @@ if (ir = init_result) && (raw_methods = ir.auth_methods) && !raw_methods.empty?
   end
 end
 
-# Step 7: Create a new session.
 Term.info("Creating session...")
 
 session : ACP::Session? = nil
@@ -494,7 +487,6 @@ rescue ex : Exception
   exit(1)
 end
 
-# Step 8: Interactive prompt loop.
 Term.header("Interactive Session")
 Term.info("Type your prompts below. Special commands:")
 Term.info("  /help    — show commands")
@@ -650,7 +642,7 @@ loop do
   prompting = false
 end
 
-# ─── Cleanup ────────────────────────────────────────────────────────
+# Cleanup
 
 Term.info("Shutting down...")
 session.try(&.close)

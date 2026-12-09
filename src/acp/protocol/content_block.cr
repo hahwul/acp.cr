@@ -253,7 +253,7 @@ module ACP
       end
     end
 
-    # ─── Annotations ──────────────────────────────────────────────────
+    # Annotations
 
     # Optional annotations for content blocks. The client can use
     # annotations to inform how objects are used or displayed.
@@ -283,7 +283,7 @@ module ACP
       end
     end
 
-    # ─── Abstract Content Block Base ──────────────────────────────────
+    # Abstract Content Block Base
 
     # Abstract base for all standard content block types.
     abstract struct ContentBlock
@@ -502,7 +502,7 @@ module ACP
       end
     end
 
-    # ─── Text Content Block ───────────────────────────────────────────
+    # Text Content Block
 
     # A plain-text content block. This is the most common block type,
     # used for user messages and code snippets.
@@ -535,7 +535,7 @@ module ACP
       end
     end
 
-    # ─── Image Content Block ──────────────────────────────────────────
+    # Image Content Block
 
     # An image content block. Requires the `image` prompt capability.
     #
@@ -574,7 +574,7 @@ module ACP
       end
     end
 
-    # ─── Audio Content Block ──────────────────────────────────────────
+    # Audio Content Block
 
     # An audio content block. Requires the `audio` prompt capability.
     #
@@ -608,7 +608,7 @@ module ACP
       end
     end
 
-    # ─── Embedded Resource Types ──────────────────────────────────────
+    # Embedded Resource Types
 
     # Text-based resource contents embedded in a resource content block.
     struct TextResourceContents
@@ -666,7 +666,7 @@ module ACP
       def_equals_and_hash @uri, @blob, @mime_type, metadata_comparison
     end
 
-    # ─── Resource Content Block (Embedded Resource) ───────────────────
+    # Resource Content Block (Embedded Resource)
 
     # Complete resource contents embedded directly in the message.
     # This is the preferred way to include context in prompts, such as
@@ -768,7 +768,7 @@ module ACP
       end
     end
 
-    # ─── Resource Link Content Block ──────────────────────────────────
+    # Resource Link Content Block
 
     # References to resources that the Agent can access.
     # All Agents MUST support resource links in prompts.
@@ -882,7 +882,7 @@ module ACP
       private FILE_URI_PREFIX = "file://"
     end
 
-    # ─── Convenience Constructors ─────────────────────────────────────
+    # Convenience Constructors
 
     # Helper module for building content blocks ergonomically.
     module ContentBlocks
