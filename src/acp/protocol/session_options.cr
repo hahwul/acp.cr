@@ -146,8 +146,12 @@ module ACP
 
     # :nodoc:
     def self.validate_initial_config_options(values : Array(T)) : Nil forall T
-      ids = values.map(&.config_id)
-      raise ArgumentError.new("Initial config option IDs must be unique") if ids.uniq.size != ids.size
+      ids = Set(String).new
+      values.each do |value|
+        unless ids.add?(value.config_id)
+          raise ArgumentError.new("Initial config option IDs must be unique")
+        end
+      end
     end
 
     # :nodoc:
