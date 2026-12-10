@@ -11,9 +11,9 @@ module ACP
         date = /\A([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)(?:\.[0-9]++)?([Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z/.match(value)
         return unless date
 
-        # Crystal starts at year one. Year 400 has the same calendar as year zero.
-        year = date[1].to_i
-        year = 400 if year.zero?
+        # Gregorian dates repeat every 400 years. Use an interior cycle so
+        # converting a leap-second minute to UTC can cross either year boundary.
+        year = 400 + date[1].to_i % 400
         local_minute = Time.utc(year, date[2].to_i, date[3].to_i, date[4].to_i, date[5].to_i)
         return if date[6] == "60" && !leap_second_position?(local_minute, date[7])
 

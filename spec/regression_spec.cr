@@ -13414,3 +13414,12 @@ describe "ACP example terminal display" do
     agent.try(&.transport.close)
   end
 end
+
+describe ACP::Protocol::OptionalRfc3339Timestamp do
+  it "validates leap seconds at the boundaries of Crystal's time range" do
+    {"9999-12-31T23:59:60Z", "0001-01-01T00:59:60+01:00"}.each do |value|
+      pull = JSON::PullParser.new(value.to_json)
+      ACP::Protocol::OptionalRfc3339Timestamp.from_json(pull).should eq(value)
+    end
+  end
+end
