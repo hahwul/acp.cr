@@ -13423,3 +13423,16 @@ describe ACP::Protocol::OptionalRfc3339Timestamp do
     end
   end
 end
+
+describe "exact transport line limits" do
+  it "rejects oversized messages sent through the hash interface before writing" do
+    output = IO::Memory.new
+    transport = ACP::StdioTransport.new(IO::Memory.new, output, max_line_bytes: 32, exact_frames: true)
+    expect_raises(ACP::FrameTooLargeError) do
+      transport.send({"message" => JSON::Any.new("a" * 32)})
+    end
+    output.to_s.should be_empty
+  ensure
+    transport.try(&.close)
+  end
+end
