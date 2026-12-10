@@ -228,6 +228,9 @@ module ACP
         Protocol::WireFrame.encode(message, io)
         io << '\n'
       end
+      if @exact_frames && frame.bytesize - 1 > @max_line_bytes
+        raise FrameTooLargeError.new("Outgoing ACP frame exceeds the relay line limit")
+      end
       Log.debug { ">>> #{redact_frame(message)}" }
 
       write_line(frame) do
