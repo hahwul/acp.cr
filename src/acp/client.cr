@@ -2058,7 +2058,7 @@ module ACP
       @mcp_provider.close(abort_writes: abort_mcp_writes)
       @pending_mutex.synchronize do
         @disconnected = true
-        @pending.each_value { |request| request.response.close }
+        @pending.each_value(&.response.close)
         @pending.clear
         @in_flight.reject! do |_id, request|
           if signal = request.cancellation
@@ -2073,7 +2073,7 @@ module ACP
         @v1_terminals.clear
         @v1_terminal_creates.clear
         @v1_closed_terminal_sessions.clear
-        @url_elicitations.each_value { |elicitation| elicitation.completion = nil }
+        @url_elicitations.each_value(&.completion=(nil))
         @url_elicitations.clear
         @initialize_request = nil
         @known_session_ids.clear
@@ -2485,7 +2485,7 @@ module ACP
       if error && frame && (wire = Protocol::WireFrame.field(frame.json, "error"))
         repeated_error = Protocol::WireFrame.repeated_members(wire, "code", "message")
         unless repeated_error.empty?
-          return ProtocolError.new("Ambiguous JSON-RPC error fields: #{repeated_error.join(", ")}")
+          ProtocolError.new("Ambiguous JSON-RPC error fields: #{repeated_error.join(", ")}")
         end
       end
     end
@@ -2525,8 +2525,8 @@ module ACP
     private def apply_retirement(session_id : String, order : UInt64?) : Array(String)?
       retire_v1_terminals(session_id, order) unless v2_wire?
       unless retirement_applies?(session_id, order)
-        if v2_wire?
-          @subagent_registry.discard_old_entity_grants(session_id, order.not_nil!)
+        if v2_wire? && order
+          @subagent_registry.discard_old_entity_grants(session_id, order)
           @subagent_registry.runtime_session_ids(session_id).each { |sid| retire_plan_ids(sid, order) }
         end
         return
@@ -2748,7 +2748,7 @@ module ACP
         if (elicitation = entry) && id && elicitation.elicitation_parent_id
           send_request_elicitation_reply(id, elicitation, reply)
         elsif claim_agent_request(id, entry)
-          sent : AgentReply? = nil
+          sent : AgentReply?
           begin
             sent = send_agent_request_reply(reply_id, method_name, terminal, reply)
           ensure
@@ -2812,7 +2812,7 @@ module ACP
     # A terminal becomes visible only when the transport starts its success reply.
     private def send_v1_terminal_created(id : Protocol::RequestId?, terminal : V1Terminal, reply : JSON::Any | Protocol::RawJson) : AgentReply
       terminal_id = if reply.is_a?(Protocol::RawJson)
-                      reply.field("terminalId").not_nil!.as_s?.not_nil!
+                      reply.field("terminalId").try(&.as_s?) || raise ProtocolError.new("Missing terminalId in terminal creation result")
                     else
                       reply["terminalId"].as_s
                     end
@@ -2945,8 +2945,7 @@ module ACP
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Ambiguous elicitation request fields")
       end
 
-      fields = fields.not_nil!
-      unless fields["message"]?.try(&.as_s?)
+      unless fields && fields["message"]?.try(&.as_s?)
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Elicitation requires a message")
       end
 
@@ -3080,7 +3079,7 @@ module ACP
 
       schema = begin
         request = Protocol::FormElicitation.from_json(params_json || params.to_json, v2: false)
-        request.requested_schema_raw.not_nil!
+        request.requested_schema_raw || raise JSON::ParseException.new("Missing form schema", 1, 1)
       rescue ex : JSON::Error
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Invalid form elicitation: #{ex.message}")
       end
@@ -3110,7 +3109,7 @@ module ACP
     # writer boundary. A reply queued behind other traffic is still cancellable.
     private def send_request_elicitation_reply(id : Protocol::RequestId, entry : InFlightRequest, reply : AgentReply) : Nil
       claimed = false
-      sent : AgentReply? = nil
+      sent : AgentReply?
       preflight = -> do
         raise ConnectionClosedError.new if closed? || @v2_contract_unknown.get
         raise ElicitationReplyClaimed.new unless claim_agent_request(id, entry)
@@ -3945,7 +3944,7 @@ module ACP
         observe_cursor_update(update_params.session_id, cursor)
       end
       if suggestion_types && (suggestions = update_params.update.as?(Protocol::PromptSuggestionsUpdate))
-        suggestions.suggestions.select! { |suggestion| suggestion.allowed?(suggestion_types) }
+        suggestions.suggestions.select!(&.allowed?(suggestion_types))
         unless handler
           list = Protocol::PromptSuggestionList(Protocol::PromptSuggestion).notification_projection(suggestions.suggestions)
           deliver_suggestion_notification(JSON::Any.new(raw_params), params_json, list)

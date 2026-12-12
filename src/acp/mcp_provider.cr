@@ -148,8 +148,8 @@ module ACP
 
     private def subscription_metadata(payload : Protocol::McpJson) : Protocol::McpJson
       metadata = payload.field("_meta")
-      metadata = Protocol::McpJson.from_json("{}") unless metadata.try(&.object?)
-      payload.with_field("_meta", metadata.not_nil!.with_field(
+      fields = metadata && metadata.object? ? metadata : Protocol::McpJson.from_json("{}")
+      payload.with_field("_meta", fields.with_field(
         SUBSCRIPTION_ID_KEY, Protocol::McpJson.new(JSON::Any.new(@request.request_id))))
     end
   end
@@ -299,7 +299,7 @@ module ACP
       context.finish(outcome)
     rescue McpFrameLimitError
       send_rejection(Rejection.new(context.outer_id, JsonRpcError::MCP_RESOURCE_LIMIT, "MCP response exceeds the frame limit"))
-    rescue ex : ProtocolError | JSON::Error
+    rescue ProtocolError | JSON::Error
       send_rejection(Rejection.new(context.outer_id, JsonRpcError::MCP_BACKEND_FAILURE, "MCP response could not be sent"))
     rescue TransportError
       # The connection closed during the operation.

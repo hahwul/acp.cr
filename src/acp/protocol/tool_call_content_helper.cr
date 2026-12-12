@@ -44,7 +44,7 @@ module ACP
       def self.from_json(pull : JSON::PullParser) : PreservedJson?
         unless pull.kind.begin_array?
           pull.skip
-          return nil
+          return
         end
 
         wire = RawJson.new(pull)
@@ -61,31 +61,31 @@ module ACP
       include ToolCallContentHelper
 
       macro collection(field, entries)
-        @[JSON::Field(key: {{field.stringify}}, converter: ::ACP::Protocol::OptionalToolCallCollection)]
-        @{{field.id}}_wire : PreservedJson?
+        @[JSON::Field(key: {{ field.stringify }}, converter: ::ACP::Protocol::OptionalToolCallCollection)]
+        @{{ field.id }}_wire : PreservedJson?
 
         # The collection as editable JSON::Any values, when present.
-        def {{field.id}} : Array(JSON::Any)?
-          @{{field.id}}_wire.try(&.value).try(&.as_a?)
+        def {{ field.id }} : Array(JSON::Any)?
+          @{{ field.id }}_wire.try(&.value).try(&.as_a?)
         end
 
         # Replaces the collection. Assign nil to omit it.
-        def {{field.id}}=(values : Array(JSON::Any)?) : Array(JSON::Any)?
-          @{{field.id}}_wire = values.try { |items| PreservedJson.new(JSON::Any.new(items)) }
+        def {{ field.id }}=(values : Array(JSON::Any)?) : Array(JSON::Any)?
+          @{{ field.id }}_wire = values.try { |items| PreservedJson.new(JSON::Any.new(items)) }
           values
         end
 
         # The collection as exact JSON, including unrecognized entries and extension values.
-        def {{field.id}}_raw : RawJson?
-          @{{field.id}}_wire.try(&.raw)
+        def {{ field.id }}_raw : RawJson?
+          @{{ field.id }}_wire.try(&.raw)
         end
 
-        protected def {{field.id}}_comparison
-          {{field.id}}_raw.try { |wire| wire.to_json_any? || wire }
+        protected def {{ field.id }}_comparison
+          {{ field.id }}_raw.try { |wire| wire.to_json_any? || wire }
         end
 
-        protected def {{entries.id}}
-          {{field.id}}_raw.try(&.elements?)
+        protected def {{ entries.id }}
+          {{ field.id }}_raw.try(&.elements?)
         end
       end
 

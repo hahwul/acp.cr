@@ -470,7 +470,7 @@ module ACP
             return number
           end
 
-          wire.json.to_f64?.try { |number| number if number.finite? } unless integer
+          wire.json.to_f64?.try { |decimal| decimal if decimal.finite? } unless integer
         end
       end
 
@@ -617,28 +617,28 @@ module ACP
 
       private macro numeric_bound(name)
         # Exact number supplied for this bound.
-        @[JSON::Field(key: {{name.stringify}}, converter: ::ACP::Protocol::ElicitationNumber)]
-        getter {{name}}_raw : RawJson?
+        @[JSON::Field(key: {{ name.stringify }}, converter: ::ACP::Protocol::ElicitationNumber)]
+        getter {{ name }}_raw : RawJson?
 
         # Inclusive bound as Int64 or Float64.
-        def {{name}} : Int64 | Float64 | Nil
-          @{{name}}_raw.try { |wire| ElicitationNumber.project(wire) }
+        def {{ name }} : Int64 | Float64 | Nil
+          @{{ name }}_raw.try { |wire| ElicitationNumber.project(wire) }
         end
 
         # Replaces the inclusive bound.
-        def {{name}}=(value : Int64 | Float64 | Nil) : Int64 | Float64 | Nil
-          @{{name}}_raw = value.try { |number| RawJson.new(JSON::Any.new(number)) }
+        def {{ name }}=(value : Int64 | Float64 | Nil) : Int64 | Float64 | Nil
+          @{{ name }}_raw = value.try { |number| RawJson.new(JSON::Any.new(number)) }
           value
         end
 
         # Replaces the bound with an exact number, or clears it with nil or JSON null.
-        def {{name}}_raw=(value : RawJson?) : RawJson?
+        def {{ name }}_raw=(value : RawJson?) : RawJson?
           if value && !value.null?
             raise ArgumentError.new("Expected a finite form bound") unless ElicitationNumber.project(value)
 
-            @{{name}}_raw = value
+            @{{ name }}_raw = value
           else
-            @{{name}}_raw = nil
+            @{{ name }}_raw = nil
           end
           value
         end

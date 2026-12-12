@@ -20,32 +20,32 @@ module ACP
       # :nodoc:
       module ContentArrayPatch
         macro define(name)
-          @[JSON::Field(key: {{name.id.stringify}}, presence: true, emit_null: true, ignore_serialize: !{{name.id}}_present?, converter: ::ACP::Protocol::V2::OptionalContentArray)]
-          @{{name.id}}_wire : PreservedJson?
+          @[JSON::Field(key: {{ name.id.stringify }}, presence: true, emit_null: true, ignore_serialize: !{{ name.id }}_present?, converter: ::ACP::Protocol::V2::OptionalContentArray)]
+          @{{ name.id }}_wire : PreservedJson?
 
           @[JSON::Field(ignore: true)]
-          @{{name.id}}_wire_present : Bool = false
+          @{{ name.id }}_wire_present : Bool = false
 
           # Replacement content with representable fields in each block.
-          def {{name.id}} : Array(JSON::Any)?
-            @{{name.id}}_wire.try(&.value).try(&.as_a?)
+          def {{ name.id }} : Array(JSON::Any)?
+            @{{ name.id }}_wire.try(&.value).try(&.as_a?)
           end
 
           # Replaces content. Assign nil to clear it explicitly.
-          def {{name.id}}=(value : Array(JSON::Any)?) : Array(JSON::Any)?
-            @{{name.id}}_wire_present = true
-            @{{name.id}}_wire = value.try { |blocks| PreservedJson.new(JSON::Any.new(blocks)) }
+          def {{ name.id }}=(value : Array(JSON::Any)?) : Array(JSON::Any)?
+            @{{ name.id }}_wire_present = true
+            @{{ name.id }}_wire = value.try { |blocks| PreservedJson.new(JSON::Any.new(blocks)) }
             value
           end
 
           # Whether the patch supplies an array or explicitly clears it.
-          def {{name.id}}_present? : Bool
-            @{{name.id}}_wire_present && (!@{{name.id}}_wire || !{{name.id}}.nil?)
+          def {{ name.id }}_present? : Bool
+            @{{ name.id }}_wire_present && (!@{{ name.id }}_wire || !{{ name.id }}.nil?)
           end
 
           # Exact replacement content with the original numeric values.
-          def {{name.id}}_raw : RawJson?
-            @{{name.id}}_wire.try(&.raw) if {{name.id}}_present?
+          def {{ name.id }}_raw : RawJson?
+            @{{ name.id }}_wire.try(&.raw) if {{ name.id }}_present?
           end
         end
       end

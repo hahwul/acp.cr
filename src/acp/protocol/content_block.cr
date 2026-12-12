@@ -102,10 +102,10 @@ module ACP
         from_json(pull) { |item| OptionalContentValue(T).from_json(item) }
       end
 
-      def self.from_json(pull : JSON::PullParser, &decode : JSON::PullParser -> T?) : Array(T)?
+      def self.from_json(pull : JSON::PullParser, & : JSON::PullParser -> T?) : Array(T)?
         unless pull.kind.begin_array?
           pull.skip
-          return nil
+          return
         end
 
         values = [] of T
@@ -166,7 +166,7 @@ module ACP
       module Accessors
         # Content fields representable in JSON::Any.
         def content : JSON::Any
-          @content_wire.value.not_nil!
+          @content_wire.projected_value
         end
 
         # Replaces the content of this chunk.
@@ -732,7 +732,7 @@ module ACP
 
       # Embedded text or blob resource fields representable in JSON::Any.
       def resource : JSON::Any
-        @resource_wire.value.not_nil!
+        @resource_wire.projected_value
       end
 
       # Replaces the embedded resource.

@@ -122,11 +122,12 @@ module ACP
       @proxy_count = @peers.size - 1
       @terminal = !agent.nil?
       @peers << agent if agent
-      @versions = versions.uniq.sort
+      @versions = versions.uniq.sort!
       unless @versions.all? { |version| version.in?(PROTOCOL_VERSION, Protocol::V2::VERSION) }
         raise ArgumentError.new("Conductor supports ACP versions 1 and 2")
       end
-      unless @peers.map(&.object_id).uniq.size == @peers.size
+      seen = Set(UInt64).new
+      unless @peers.all? { |peer| seen.add?(peer.object_id) }
         raise ArgumentError.new("Each conductor peer requires its own transport")
       end
       if @peers.any? { |peer| peer.is_a?(StdioTransport) && !peer.exact_frames? }

@@ -519,7 +519,7 @@ module ACP
 
         # Prompt blocks with their representable JSON::Any fields.
         def prompt : Array(JSON::Any)
-          @prompt_wire.value.not_nil!.as_a
+          @prompt_wire.projected_value.as_a
         end
 
         # Replaces the prompt blocks.

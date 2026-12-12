@@ -84,11 +84,8 @@ module ACP
         # Response to one of our outgoing requests. A frame with an id and a
         # non-string `method` is neither, and must not resolve a request.
         MessageKind::Response
-      elsif has_method
-        # Notification from the agent (e.g., session/update).
-        MessageKind::Notification
       else
-        # Malformed — treat as notification and let the handler deal with it.
+        # Notifications and malformed messages cannot resolve a request.
         MessageKind::Notification
       end
     end
@@ -111,9 +108,8 @@ module ACP
       raw = obj["id"]?
       return unless raw
       case v = raw.raw
-      when Int64  then v
-      when String then v
-      when Int32  then v.to_i64
+      when Int64, String then v
+      when Int32         then v.to_i64
       when Float64
         # JSON numbers without decimals may parse as float; coerce to Int64
         # only when the value is integral and inside Int64's range.
@@ -165,7 +161,7 @@ module ACP
       def self.from_json(pull : JSON::PullParser) : PreservedJson?
         unless pull.kind.begin_array?
           pull.skip
-          return nil
+          return
         end
 
         PreservedJson.new(RawJson.new(pull), project_array_objects: true, project_nested_objects: true)
@@ -357,7 +353,7 @@ module ACP
           end
 
           wire = PreservedJson.new(source, project_array_objects: true, project_nested_objects: true)
-          servers = wire.value.not_nil!.as_a
+          servers = wire.projected_value.as_a
           unless servers.size == elements.size
             raise JSON::ParseException.new("MCP server entry cannot be represented as an object", *location)
           end
@@ -779,7 +775,7 @@ module ACP
         unless pull.kind.begin_array?
           raise JSON::ParseException.new("Configuration options must be an array", *pull.location)
         end
-        Protocol.parse_config_options(RawJson.new(pull).elements?.not_nil!)
+        Protocol.parse_config_options(RawJson.new(pull).elements)
       end
 
       def self.to_json(value : Array(ConfigOption), json : JSON::Builder) : Nil
@@ -963,7 +959,7 @@ module ACP
         end
         unless pull.kind.begin_array?
           pull.skip
-          return nil
+          return
         end
 
         directories = [] of String
@@ -1650,7 +1646,7 @@ module ACP
 
       # The user's decision as JSON::Any, omitting values outside its range.
       def outcome : JSON::Any
-        @outcome_wire.value.not_nil!
+        @outcome_wire.projected_value
       end
 
       # Replaces the decision with an ordinary JSON value.

@@ -166,7 +166,7 @@ module ACP
 
           case kind
           {% for name, type in mapping %}
-            when {{name}} then {{type}}.from_json(wire)
+            when {{ name }} then {{ type }}.from_json(wire)
           {% end %}
           else
             raise JSON::SerializableError.new("Unknown or missing 'sessionUpdate' discriminator: #{kind.inspect}", to_s, nil, *location, nil)
@@ -308,28 +308,28 @@ module ACP
     # :nodoc:
     module ToolCallRawPayloads
       macro payload_field(name, wire_name)
-        @[JSON::Field(key: {{wire_name}})]
-        @{{name.id}}_wire : PreservedJson?
+        @[JSON::Field(key: {{ wire_name }})]
+        @{{ name.id }}_wire : PreservedJson?
 
         # The tool payload as JSON::Any when its values are representable.
-        def {{name.id}} : JSON::Any?
-          @{{name.id}}_wire.try(&.value)
+        def {{ name.id }} : JSON::Any?
+          @{{ name.id }}_wire.try(&.value)
         end
 
         # Replaces the tool payload. Assign nil to omit this field.
-        def {{name.id}}=(value : JSON::Any?) : JSON::Any?
-          @{{name.id}}_wire = value.try { |supplied| PreservedJson.new(supplied) }
+        def {{ name.id }}=(value : JSON::Any?) : JSON::Any?
+          @{{ name.id }}_wire = value.try { |supplied| PreservedJson.new(supplied) }
           value
         end
 
         # Exact JSON for the tool payload, including values outside the range of JSON::Any.
         # Editing an array through the JSON::Any view serializes that array at JSON::Any precision.
-        def {{name.id}}_raw : RawJson?
-          @{{name.id}}_wire.try(&.raw)
+        def {{ name.id }}_raw : RawJson?
+          @{{ name.id }}_wire.try(&.raw)
         end
 
-        protected def {{name.id}}_comparison
-          @{{name.id}}_wire.try { |payload| payload.value || payload.raw }
+        protected def {{ name.id }}_comparison
+          @{{ name.id }}_wire.try { |payload| payload.value || payload.raw }
         end
       end
 
@@ -808,7 +808,7 @@ module ACP
 
       # Representable fields in the full configuration option list.
       def config_options : Array(JSON::Any)
-        @config_options_wire.value.not_nil!.as_a
+        @config_options_wire.projected_value.as_a
       end
 
       # Replaces the full configuration option list.
@@ -826,7 +826,7 @@ module ACP
       # Entries that fail to deserialize or have an unrecognized `type` are
       # skipped (see `Protocol.parse_config_options`).
       def typed_config_options : Array(ConfigOption)
-        Protocol.parse_config_options(config_options_raw.elements?.not_nil!)
+        Protocol.parse_config_options(config_options_raw.elements)
       end
     end
 

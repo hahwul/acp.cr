@@ -34,7 +34,7 @@ module ACP
       property description : String?
       property cwd : String?
       property additional_directories : Array(String)?
-      property cancel_allowed : Bool = false
+      property? cancel_allowed : Bool = false
       property state : Protocol::SubagentState?
       property config_options : Array(Protocol::ConfigOption)?
       property meta_raw : Protocol::RawJson?
@@ -70,6 +70,11 @@ module ACP
 
       def written? : Bool
         !@state_revision.nil?
+      end
+
+      # Responses and late resumes belong to requests already sent on the wire.
+      def sent_order : UInt64
+        @write_order || raise InvalidStateError.new("Session setup has not been written")
       end
 
       def observe_state(snapshot : Protocol::RawJson, *, retained : Bool) : Nil
@@ -254,7 +259,7 @@ module ACP
     def cancel?(session_id : String) : Bool
       return false if runtime_sync_pending?(session_id)
 
-      @children[session_id]?.try(&.cancel_allowed) == true
+      @children[session_id]?.try(&.cancel_allowed?) || false
     end
 
     def known_session?(session_id : String) : Bool
@@ -307,7 +312,7 @@ module ACP
         @late_resumes[id] = setup
         if @late_resumes.size > MAX_LATE_RESUMES
           evicted_id, evicted = @late_resumes.shift
-          @unconfirmed_roots.add(evicted.session_id.not_nil!)
+          evicted.session_id.try { |session| @unconfirmed_roots.add(session) }
           discard_setup.call(evicted_id)
         end
       else
@@ -324,11 +329,11 @@ module ACP
       return unless (setup = @late_resumes.delete(id)) && (sid = setup.session_id)
       return {sid, nil} if child?(sid)
 
-      order = setup.write_order.not_nil!
+      order = setup.sent_order
       pending = @setup_by_session[sid]?
       pending = nil unless pending.try(&.written?)
       newer = pending || late_resume(sid)
-      newer = nil if newer && newer.write_order.not_nil! <= order
+      newer = nil if newer && newer.sent_order <= order
 
       if response["jsonrpc"]?.try(&.as_s?) == "2.0"
         result = Protocol::WireFrame.result_json(response, frame)
@@ -354,7 +359,7 @@ module ACP
       elsif !@v2
         @workspace.delete(session_id)
       end
-      order = setup.write_order.not_nil!
+      order = setup.sent_order
       if @v2
         # An attached root already holds the latest live update. A detached
         # root can have received that update during a newer pending resume.
@@ -370,7 +375,7 @@ module ACP
       latest = nil
       @late_resumes.each_value do |setup|
         next unless setup.session_id == session_id
-        next if state_after && (!setup.state || setup.write_order.not_nil! <= state_after)
+        next if state_after && (!setup.state || setup.sent_order <= state_after)
 
         latest = setup
       end
@@ -409,13 +414,13 @@ module ACP
           new_id = created.session_id
           @workspace[new_id] = workspace if workspace
           if !@v2
-            @v1_attachments[new_id] = setup.write_order.not_nil!
+            @v1_attachments[new_id] = setup.sent_order
           elsif workspace
             early = @early_states.delete(new_id)
             if early && (started = setup.state_revision) && early.revision > started
               initial = early.payload
             end
-            attach_root_state(new_id, initial || IDLE_STATE, setup.write_order.not_nil!)
+            attach_root_state(new_id, initial || IDLE_STATE, setup.sent_order)
           end
         end
         @early_states.clear unless @setups.each_value.any?(&.creates_session?)
@@ -429,7 +434,7 @@ module ACP
 
     private def discard_late_resumes(session_id : String, *, before order : UInt64, &discard_setup : String -> Nil) : Nil
       @late_resumes.reject! do |id, setup|
-        retiring = setup.session_id == session_id && setup.write_order.not_nil! < order
+        retiring = setup.session_id == session_id && setup.sent_order < order
         discard_setup.call(id) if retiring
         retiring
       end
@@ -516,7 +521,7 @@ module ACP
         begin
           patch = Protocol::V2::SubagentUpdate.from_json(update_json || Protocol::WireFrame.encode(update))
         rescue JSON::ParseException
-          return nil
+          return
         end
         return announce(session_id, patch, live: !replaying)
       when "state_update"
@@ -543,7 +548,7 @@ module ACP
     end
 
     def check_entity_cancel(method : String, params : Hash(String, JSON::Any)?) : Nil
-      key = entity_cancel_key(method).not_nil!
+      key = entity_cancel_key(method) || raise InvalidStateError.new("Unsupported entity cancellation method")
       sid = params.try(&.["sessionId"]?).try(&.as_s?)
       entity_id = params.try(&.[key]?).try(&.as_s?)
       if sid && entity_id && !runtime_sync_pending?(sid) && @cancellable_entities.has_key?({sid, key, entity_id})

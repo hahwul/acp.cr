@@ -65,6 +65,12 @@ module ACP
         elements
       end
 
+      # Reads a required array without narrowing its elements.
+      # Raises JSON::ParseException if the value is not an array.
+      def elements : Array(RawJson)
+        elements? || raise JSON::ParseException.new("Expected a JSON array", 1, 1)
+      end
+
       # Whether the value is JSON null.
       def null? : Bool
         @json == "null"
@@ -88,6 +94,12 @@ module ACP
         pull = JSON::PullParser.new(@json)
         pull.read_object { |key| members[key] = RawJson.new(pull) }
         members
+      end
+
+      # Reads a required object without narrowing its members.
+      # Raises JSON::ParseException if the value is not an object.
+      def members : Hash(String, RawJson)
+        members? || raise JSON::ParseException.new("Expected a JSON object", 1, 1)
       end
 
       # Reads a member without projecting the rest of the object.
@@ -187,7 +199,7 @@ module ACP
 
       private record ObjectChild, view : ObjectView, children : ObjectChildren do
         def same_view?(value : JSON::Any) : Bool
-          value.as_h?.try(&.same?(view)) == true
+          value.as_h?.try(&.same?(view)) || false
         end
 
         def same_tree?(value : JSON::Any?) : Bool
@@ -201,7 +213,7 @@ module ACP
 
       private record ArrayChild, view : ArrayView, children : ArrayChildren do
         def same_view?(value : JSON::Any) : Bool
-          value.as_a?.try(&.same?(view)) == true
+          value.as_a?.try(&.same?(view)) || false
         end
 
         def same_tree?(value : JSON::Any?) : Bool
@@ -232,6 +244,11 @@ module ACP
       @array_source : ArrayChild?
       @project_nested_objects = false
 
+      # For converters that require a representable value or a partial view.
+      def projected_value : JSON::Any
+        @value || raise JSON::ParseException.new("JSON value has no representable projection", 1, 1)
+      end
+
       def initialize(@value : JSON::Any)
       end
 
@@ -252,10 +269,11 @@ module ACP
             @partial = true
           end
         end
-        @projected = @value.try { |value| WireFrame.encode(value) }
-        if @project_nested_objects && !project_array_objects && (value = @value)
+        return unless value = @value
+        projected = @projected = WireFrame.encode(value)
+        if @project_nested_objects && !project_array_objects
           if view = value.as_h?
-            @object_source = ObjectSource.new(view, source, @projected.not_nil!, partial?, nested_object_views(view))
+            @object_source = ObjectSource.new(view, source, projected, partial?, nested_object_views(view))
           elsif value.as_a?
             @array_source = nested_view(value).as(ArrayChild)
           end
@@ -418,23 +436,7 @@ module ACP
                                        nested_views : ObjectChildren?, builder : JSON::Builder) : Nil
         last_members = {} of String => Int32
         source.members.each_with_index { |(key, _), index| last_members[key] = index }
-        edits = {} of String => String?
-        nested_edits = {} of Int32 => {JSON::Any, ContainerChild}
-        baseline.each_key { |key| edits[key] = nil unless view.has_key?(key) }
-
-        view.each do |key, member|
-          original = baseline[key]?
-          if child = nested_views.try(&.[key]?)
-            if child.same_view?(member)
-              nested_edits[last_members[key]] = {original.not_nil!, child}
-            else
-              edits[key] = WireFrame.encode(member)
-            end
-          else
-            rendered = WireFrame.encode(member)
-            edits[key] = rendered unless original && rendered == WireFrame.encode(original)
-          end
-        end
+        edits, nested_edits = object_edits(baseline, view, nested_views, last_members)
 
         written = Set(String).new
         builder.object do
@@ -453,6 +455,29 @@ module ACP
             builder.field(key) { builder.raw(replacement) } if replacement && written.add?(key)
           end
         end
+      end
+
+      # Keep edits to a retained child separate from whole-field replacements.
+      private def object_edits(baseline : ObjectView, view : ObjectView, nested_views : ObjectChildren?,
+                               last_members : Hash(String, Int32))
+        edits = {} of String => String?
+        nested_edits = {} of Int32 => {JSON::Any, ContainerChild}
+        baseline.each_key { |key| edits[key] = nil unless view.has_key?(key) }
+
+        view.each do |key, member|
+          original = baseline[key]?
+          if child = nested_views.try(&.[key]?)
+            if original && child.same_view?(member)
+              nested_edits[last_members[key]] = {original, child}
+            else
+              edits[key] = WireFrame.encode(member)
+            end
+          else
+            rendered = WireFrame.encode(member)
+            edits[key] = rendered unless original && rendered == WireFrame.encode(original)
+          end
+        end
+        {edits, nested_edits}
       end
 
       private def write_patched_child(source : WireValue, baseline : JSON::Any,
@@ -502,50 +527,54 @@ module ACP
       end
 
       def raw : RawJson
-        if value = @value
-          rendered = RawJson.new(value)
-          if source = @source
-            if (order = @block_order) && (blocks = value.as_a?)
-              if rendered.json == @projected
-                sources = blocks.map { |block| retained_block(block) }
-                if sources.map { |entry| entry.try(&.view.object_id) } == order &&
-                   sources.all? { |entry| !entry || entry.same_nested_objects? }
-                  return source
-                end
-              end
+        source = @source
+        return RawJson.new(projected_value) unless source
+        return source unless value = @value
 
-              return RawJson.new(JSON::PullParser.new(encode_blocks(blocks)))
-            end
-            if object = @object_source
-              return source if rendered.json == object.projected && object.same_nested_objects?
-
-              baseline = JSON.parse(object.projected).as_h
-              merged = patch_projected_object(source.json, baseline, object.view, object.nested_views)
-              return RawJson.new(JSON::PullParser.new(merged))
-            end
-            if array = @array_source
-              projected = @projected.not_nil!
-              return source if rendered.json == projected && array.same_tree?(value)
-
-              pull = JSON::PullParser.new(source.json)
-              original = read_wire_value(pull).as(WireArray)
-              baseline = JSON.parse(projected)
-              merged = JSON.build do |builder|
-                builder.max_nesting = pull.max_nesting
-                write_patched_child(original, baseline, array, builder)
-              end
-              return RawJson.new(JSON::PullParser.new(merged))
-            end
-            return source if rendered.json == @projected
-
-            merged = WireFrame.merge_projection(source.json, value, partial_object: partial?)
-            return RawJson.new(JSON::PullParser.new(merged))
-          end
-
-          rendered
-        else
-          @source.not_nil!
+        rendered = RawJson.new(value)
+        if (order = @block_order) && (blocks = value.as_a?)
+          return raw_blocks(source, rendered, blocks, order)
         end
+        if object = @object_source
+          return source if rendered.json == object.projected && object.same_nested_objects?
+
+          baseline = JSON.parse(object.projected).as_h
+          merged = patch_projected_object(source.json, baseline, object.view, object.nested_views)
+          return RawJson.new(JSON::PullParser.new(merged))
+        end
+        if array = @array_source
+          return raw_array(source, rendered, value, array)
+        end
+        return source if rendered.json == @projected
+
+        merged = WireFrame.merge_projection(source.json, value, partial_object: partial?)
+        RawJson.new(JSON::PullParser.new(merged))
+      end
+
+      private def raw_blocks(source : RawJson, rendered : RawJson, blocks : ArrayView, order : Array(UInt64?)) : RawJson
+        if rendered.json == @projected
+          sources = blocks.map { |block| retained_block(block) }
+          if sources.map { |entry| entry.try(&.view.object_id) } == order &&
+             sources.all? { |entry| !entry || entry.same_nested_objects? }
+            return source
+          end
+        end
+
+        RawJson.new(JSON::PullParser.new(encode_blocks(blocks)))
+      end
+
+      private def raw_array(source : RawJson, rendered : RawJson, value : JSON::Any, array : ArrayChild) : RawJson
+        projected = @projected || raise ArgumentError.new("Missing baseline for projected array")
+        return source if rendered.json == projected && array.same_tree?(value)
+
+        pull = JSON::PullParser.new(source.json)
+        original = read_wire_value(pull).as(WireArray)
+        baseline = JSON.parse(projected)
+        merged = JSON.build do |builder|
+          builder.max_nesting = pull.max_nesting
+          write_patched_child(original, baseline, array, builder)
+        end
+        RawJson.new(JSON::PullParser.new(merged))
       end
 
       def to_json(builder : JSON::Builder) : Nil

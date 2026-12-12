@@ -11,7 +11,7 @@ module ACP
           def self.new(pull : JSON::PullParser) : self
             wire = ::ACP::Protocol::WireFrame.read_raw(pull)
             {% for member in members %}
-              ::ACP::Protocol::WireFrame.field(wire, {{member}}, unique: true)
+              ::ACP::Protocol::WireFrame.field(wire, {{ member }}, unique: true)
             {% end %}
             previous_def(JSON::PullParser.new(wire))
           end
@@ -69,7 +69,7 @@ module ACP
 
         # Representable fields in this group's option list.
         def options : Array(JSON::Any)
-          @options_wire.value.not_nil!.as_a
+          @options_wire.projected_value.as_a
         end
 
         # Exact option values as advertised by the Agent.
@@ -79,7 +79,7 @@ module ACP
 
         # Returns valid selectable values in this group.
         def values : Array(Protocol::ConfigOptionValue)
-          options_raw.elements?.not_nil!.compact_map do |value|
+          options_raw.elements.compact_map do |value|
             Protocol::ConfigOptionValue.from_json(value.json) if WireFrame.unique_members?(value.json, recursive: false)
           rescue JSON::Error
             nil
@@ -291,7 +291,7 @@ module ACP
 
         # Representable fields on the advertised configuration options.
         def config_options : Array(JSON::Any)
-          @config_options_wire.value.not_nil!.as_a
+          @config_options_wire.projected_value.as_a
         end
 
         # Replaces the full advertised list.
@@ -330,7 +330,7 @@ module ACP
 
         # Representable command fields, including available input hints.
         def available_commands : Array(JSON::Any)
-          @available_commands_wire.value.not_nil!.as_a
+          @available_commands_wire.projected_value.as_a
         end
 
         # Replaces the advertised list.

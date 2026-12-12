@@ -76,7 +76,7 @@ module ACP
       def self.new(pull : JSON::PullParser) : self
         {% if Block == JSON::Any %}
           wire = ContentBlockArray.from_json(pull)
-          new(wire.value.not_nil!.as_a, wire)
+          new(wire.projected_value.as_a, wire)
         {% else %}
           new(Array(Block).new(pull))
         {% end %}
@@ -156,7 +156,7 @@ module ACP
 
       private def each_block(&)
         {% if Block == JSON::Any %}
-          prompt_raw.elements?.not_nil!.each { |block| yield ContentBlock.from_v2_prompt(block) }
+          prompt_raw.elements.each { |block| yield ContentBlock.from_v2_prompt(block) }
         {% else %}
           prompt.each { |block| yield block }
         {% end %}

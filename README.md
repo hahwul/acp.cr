@@ -93,6 +93,10 @@ crystal spec
 crystal tool format
 ```
 
+CI runs Ameba's lint and performance rules on the source tree. After
+`shards install`, run `crystal run lib/ameba/src/cli.cr -- --only Lint,Performance src`
+to reproduce this check. Omit `--only Lint,Performance` for the full report.
+
 ### Schema checks
 
 CI validates the ACP v1 and v2 initialize, new session and prompt request parameters

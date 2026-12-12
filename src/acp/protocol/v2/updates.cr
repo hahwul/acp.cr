@@ -440,7 +440,7 @@ module ACP
 
         # :nodoc:
         def repeated_field?(key : String) : Bool
-          @duplicate_fields.try(&.includes?(key)) == true
+          @duplicate_fields.try(&.includes?(key)) || false
         end
 
         protected def keep_exact_unmapped?(_key : String) : Bool
