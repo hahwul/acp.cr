@@ -1757,124 +1757,13 @@ module ACP
       end
       params = message["params"]?.try(&.as_h?)
       mcp_servers = mcp_declarations(method, params)
-      close_on_missing = method == Protocol::AgentMethod::SESSION_CLOSE ||
-                         (v2_wire? && method == Protocol::AgentMethod::SESSION_DELETE)
-      if close_on_missing || method == Protocol::AgentMethod::SESSION_ARCHIVE
-        closing_session = params.try(&.["sessionId"]?).try(&.as_s?)
-      end
-      if method == Protocol::AgentMethod::SESSION_FORK
-        fork_source = params.try(&.["sessionId"]?).try(&.as_s?)
-        creating_session = method if fork_source
-      elsif method == Protocol::AgentMethod::SESSION_NEW
-        creating_session = method
-      end
-      if !v2_wire? && method == Protocol::AgentMethod::SESSION_LOAD
-        loading_session = params.try(&.["sessionId"]?).try(&.as_s?)
-      end
-
-      fork_cursor = nil
-      initialize = method == Protocol::AgentMethod::INITIALIZE
-      resource_offer = v1_resource_offer(params) if initialize && !v2_wire?
-      v2_request = v2_wire? && !initialize
-      changes_choice = @session_choices.change_method?(method)
-      session_setup = SESSION_SETUP_METHODS.includes?(method)
-      entity_cancel = @subagent_registry.entity_cancel?(method)
-      arm_at_write = initialize || session_setup || !!closing_session || v2_wire? || changes_choice || entity_cancel
-      @pending_mutex.synchronize do
-        raise ConnectionClosedError.new if @disconnected
-        check_v2_request_order(initialize) if v2_wire?
-        fork_cursor = fork_cursor_grant(params) if check_fork_cursor
-        begin
-          @session_choices.start_attachment(id_str, method, params)
-          reserve_cursor_replay(id_str, method, params)
-          @subagent_registry.request_sent(id_str, method, params)
-        rescue ex
-          @session_choices.finish_attachment(id_str)
-          @cursor_registry.try(&.finish_replay(id_str))
-          raise ex
-        end
-        @pending[id_str] = PendingRequest.new(response_channel, closing_session, close_on_missing, creating_session, fork_source, fork_cursor,
-          on_result, on_response, !arm_at_write, exact_response: exact_response, v1_resource_offer: resource_offer)
-        if initialize && v2_wire?
-          @initialize_request = id_str
-          @v2_initialize_armed = false
-        end
-      end
+      plan = request_plan(method, params)
+      pending = register_request(id_str, plan, response_channel, on_result, on_response,
+        check_fork_cursor, exact_response)
       begin
-        if v2_wire? && initialize
-          preflight = -> do
-            @pending_mutex.synchronize do
-              raise ConnectionClosedError.new if @disconnected
-
-              @pending[id_str] = @pending[id_str].copy_with(armed: true)
-              @v2_initialize_armed = true
-            end
-            nil
-          end
-          if wire_frame
-            @transport.send_wire(wire_frame, &preflight)
-          else
-            @transport.send_checked(message, &preflight)
-          end
-        elsif wire_frame || fork_cursor || arm_at_write || before_send || mcp_servers
-          preflight = -> do
-            refresh_fork_grant(id_str, params) if fork_cursor
-            before_send.try(&.call)
-            @mcp_provider.publish(mcp_servers) if mcp_servers
-            if arm_at_write
-              @pending_mutex.synchronize do
-                raise ConnectionClosedError.new if @disconnected
-
-                if changes_choice
-                  @session_choices.start_change(id_str, method, params, validate: validate_choice,
-                    allow_boolean: v2_wire? || @v1_boolean_config_supported)
-                end
-                @subagent_registry.check_entity_cancel(method, params) if entity_cancel
-                if session_setup || closing_session
-                  @session_lifecycle_order += 1
-                end
-                if session_setup
-                  # Requests enter replay as the transport is ready to write them.
-                  @cursor_registry.try(&.replay_written(id_str))
-                  @session_choices.attachment_written(id_str)
-                  @subagent_registry.root_setup_written(id_str, @session_lifecycle_order)
-                  if loading_session && @suggestion_content_types
-                    @suggestion_loads[id_str] = loading_session
-                  end
-                end
-                retirement_order = @session_lifecycle_order if closing_session
-                pending = @pending[id_str]
-                if pending.v1_resource_offer
-                  @v1_initialize_write_order += 1
-                  pending = pending.copy_with(v1_initialize_order: @v1_initialize_write_order)
-                end
-                @pending[id_str] = pending.copy_with(armed: true, retirement_order: retirement_order)
-              end
-            end
-            mark_v2_request_sent if v2_request
-          end
-          if wire_frame
-            @transport.send_wire(wire_frame, &preflight)
-          else
-            @transport.send_checked(message, &preflight)
-          end
-        else
-          mark_v2_request_sent if v2_request
-          @transport.send(message)
-        end
+        write_request(id_str, plan, pending, message, wire_frame, before_send, mcp_servers, validate_choice)
       rescue ex
-        cancelled = @pending_mutex.synchronize do
-          pending = @pending.delete(id_str)
-          @session_choices.finish_attachment(id_str)
-          @session_choices.finish_change(id_str)
-          @initialize_request = nil if @initialize_request == id_str
-          @suggestion_loads.delete(id_str)
-          @subagent_registry.request_finished(id_str, &->discard_session_replay(String))
-          settle_early_plan_sessions if creating_session
-          @cursor_registry.try(&.finish_replay(id_str))
-          claim_request_elicitations(id) if pending && v2_wire?
-        end
-        queue_cancelled_session_inputs(cancelled)
+        rollback_request(id, id_str, plan)
         raise ex
       end
 
@@ -1893,6 +1782,146 @@ module ACP
       end
     end
 
+    # Snapshot the routing decisions once. Session state itself must still
+    # be checked at registration and again at the transport write boundary.
+    private record RequestPlan,
+      method : String,
+      params : Hash(String, JSON::Any)?,
+      closing_session : String?,
+      close_on_missing : Bool,
+      creating_session : String?,
+      fork_source : String?,
+      loading_session : String?,
+      changes_choice : Bool,
+      session_setup : Bool,
+      entity_cancel : Bool do
+      def initializing? : Bool
+        method == Protocol::AgentMethod::INITIALIZE
+      end
+
+      def arm_at_write? : Bool
+        initializing? || session_setup || !!closing_session || changes_choice || entity_cancel
+      end
+    end
+
+    private def request_plan(method : String, params : Hash(String, JSON::Any)?) : RequestPlan
+      session_id = params.try(&.["sessionId"]?).try(&.as_s?)
+      close_on_missing = method == Protocol::AgentMethod::SESSION_CLOSE ||
+                         (v2_wire? && method == Protocol::AgentMethod::SESSION_DELETE)
+      closing_session = session_id if close_on_missing || method == Protocol::AgentMethod::SESSION_ARCHIVE
+      fork_source = session_id if method == Protocol::AgentMethod::SESSION_FORK
+      creating_session = method if fork_source || method == Protocol::AgentMethod::SESSION_NEW
+      loading_session = session_id if !v2_wire? && method == Protocol::AgentMethod::SESSION_LOAD
+
+      RequestPlan.new(method, params, closing_session, close_on_missing, creating_session, fork_source,
+        loading_session, @session_choices.change_method?(method), SESSION_SETUP_METHODS.includes?(method),
+        @subagent_registry.entity_cancel?(method))
+    end
+
+    private def register_request(id : String, plan : RequestPlan, channel : Channel(PendingResponse),
+                                 on_result : (String -> Nil)?, on_response : (PendingResponse -> Nil)?,
+                                 check_fork_cursor : Bool, exact_response : Bool) : PendingRequest
+      resource_offer = v1_resource_offer(plan.params) if plan.initializing? && !v2_wire?
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        check_v2_request_order(plan.initializing?) if v2_wire?
+        grant = fork_cursor_grant(plan.params) if check_fork_cursor
+        begin
+          @session_choices.start_attachment(id, plan.method, plan.params)
+          reserve_cursor_replay(id, plan.method, plan.params)
+          @subagent_registry.request_sent(id, plan.method, plan.params)
+        rescue ex
+          @session_choices.finish_attachment(id)
+          @cursor_registry.try(&.finish_replay(id))
+          raise ex
+        end
+        if plan.initializing? && v2_wire?
+          @initialize_request = id
+          @v2_initialize_armed = false
+        end
+        @pending[id] = PendingRequest.new(channel, plan.closing_session, plan.close_on_missing,
+          plan.creating_session, plan.fork_source, grant, on_result, on_response,
+          armed: !(v2_wire? || plan.arm_at_write?), exact_response: exact_response, v1_resource_offer: resource_offer)
+      end
+    end
+
+    private def write_request(id : String, plan : RequestPlan, pending : PendingRequest,
+                              message : Hash(String, JSON::Any), wire_frame : Protocol::WireFrame?,
+                              before_send : (-> Nil)?, mcp_servers : Array(String)?, validate_choice : Bool) : Nil
+      if pending.armed && !wire_frame && !pending.fork_cursor && !before_send && !mcp_servers
+        @transport.send(message)
+        return
+      end
+
+      preflight = -> do
+        if v2_wire? && plan.initializing?
+          arm_initialization(id)
+        else
+          refresh_fork_grant(id, plan.params) if pending.fork_cursor
+          before_send.try(&.call)
+          @mcp_provider.publish(mcp_servers) if mcp_servers
+          arm_request(id, plan, validate_choice) unless pending.armed
+        end
+      end
+      if wire_frame
+        @transport.send_wire(wire_frame, &preflight)
+      else
+        @transport.send_checked(message, &preflight)
+      end
+    end
+
+    private def arm_initialization(id : String) : Nil
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        @pending[id] = @pending[id].copy_with(armed: true)
+        @v2_initialize_armed = true
+      end
+    end
+
+    # Re-read the pending entry here so a refreshed fork grant is retained.
+    private def arm_request(id : String, plan : RequestPlan, validate_choice : Bool) : Nil
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        if plan.changes_choice
+          @session_choices.start_change(id, plan.method, plan.params, validate: validate_choice,
+            allow_boolean: v2_wire? || @v1_boolean_config_supported)
+        end
+        @subagent_registry.check_entity_cancel(plan.method, plan.params) if plan.entity_cancel
+        @session_lifecycle_order += 1 if plan.session_setup || plan.closing_session
+        mark_setup_written(id, plan.loading_session) if plan.session_setup
+        retirement_order = @session_lifecycle_order if plan.closing_session
+        pending = @pending[id]
+        if pending.v1_resource_offer
+          @v1_initialize_write_order += 1
+          pending = pending.copy_with(v1_initialize_order: @v1_initialize_write_order)
+        end
+        @pending[id] = pending.copy_with(armed: true, retirement_order: retirement_order)
+        @v2_request_sent = true if v2_wire?
+      end
+    end
+
+    private def mark_setup_written(id : String, loading_session : String?) : Nil
+      @cursor_registry.try(&.replay_written(id))
+      @session_choices.attachment_written(id)
+      @subagent_registry.root_setup_written(id, @session_lifecycle_order)
+      @suggestion_loads[id] = loading_session if loading_session && @suggestion_content_types
+    end
+
+    private def rollback_request(id : Int64, key : String, plan : RequestPlan) : Nil
+      cancelled = @pending_mutex.synchronize do
+        pending = @pending.delete(key)
+        @session_choices.finish_attachment(key)
+        @session_choices.finish_change(key)
+        @initialize_request = nil if @initialize_request == key
+        @suggestion_loads.delete(key)
+        @subagent_registry.request_finished(key, &->discard_session_replay(String))
+        settle_early_plan_sessions if plan.creating_session
+        @cursor_registry.try(&.finish_replay(key))
+        claim_request_elicitations(id) if pending && v2_wire?
+      end
+      queue_cancelled_session_inputs(cancelled)
+    end
+
     # Runs under the pending mutex so initialization and ordinary requests
     # cannot both reserve the next write.
     private def check_v2_request_order(initialize : Bool) : Nil
@@ -1909,10 +1938,6 @@ module ACP
       elsif !@v2_initialization_result
         raise InvalidStateError.new("ACP v2 initialization is required")
       end
-    end
-
-    private def mark_v2_request_sent : Nil
-      @pending_mutex.synchronize { @v2_request_sent = true }
     end
 
     # Only session setup can publish an MCP registration to the Agent.
