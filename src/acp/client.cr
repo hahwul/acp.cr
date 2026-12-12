@@ -173,12 +173,13 @@ module ACP
     # Client info to send during initialization.
     property client_info : Protocol::ClientInfo
 
-    # Default timeout for requests (in seconds). Nil means no timeout.
+    # Default request timeout in seconds. Use a finite, nonnegative duration
+    # or nil to wait indefinitely. Invalid timeouts fail before the write.
     property request_timeout : Float64? = 30.0
 
     # Timeout for session/prompt requests (in seconds). Prompts can take
     # significantly longer than other requests, so this defaults to 5 minutes.
-    # Set to nil to wait indefinitely.
+    # Use a finite, nonnegative duration or nil to wait indefinitely.
     property prompt_timeout : Float64? = 300.0
 
     # Resolves custom system prompt modes advertised through an ACP extension.
@@ -1463,7 +1464,7 @@ module ACP
     #
     # - `method` — the RPC method name.
     # - `params` — the request parameters (JSON::Serializable).
-    # - `timeout` — optional timeout in seconds (nil = use default).
+    # - `timeout` — optional timeout in seconds (nil = no timeout).
     #
     # Returns the `result` field from the response as JSON::Any.
     # Raises `JsonRpcError` if the response contains an error.
@@ -1735,6 +1736,10 @@ module ACP
     ) : PendingResponse
       raise ConnectionClosedError.new if closed?
 
+      # A local conversion failure must not leave a pending request or send
+      # an operation that the caller believes failed before reaching the Agent.
+      timeout_span = timeout.try { |seconds| request_timeout_span(seconds) }
+
       # Generate a unique ID and build the frame before registering it.
       # Serialization can fail without leaving a request or setup pending.
       response_channel = Channel(PendingResponse).new(1)
@@ -1877,8 +1882,8 @@ module ACP
 
       # Wait for the response with optional timeout.
       begin
-        if timeout
-          receive_with_timeout(response_channel, timeout, id)
+        if timeout && timeout_span
+          receive_with_timeout(response_channel, timeout, timeout_span, id)
         else
           response_channel.receive
         end
@@ -2101,14 +2106,22 @@ module ACP
       )
     end
 
+    private def request_timeout_span(seconds : Float64) : Time::Span
+      unless seconds.finite? && seconds >= 0
+        raise ArgumentError.new("Request timeout must be finite and nonnegative")
+      end
+      seconds.seconds
+    rescue OverflowError
+      raise ArgumentError.new("Request timeout exceeds the supported duration")
+    end
+
     # Waits for a response on the given channel with a timeout.
     private def receive_with_timeout(
       channel : Channel(PendingResponse),
       timeout_seconds : Float64,
+      timeout_span : Time::Span,
       request_id : Int64,
     ) : PendingResponse
-      timeout_span = timeout_seconds.seconds
-
       select
       when response = channel.receive
         response
@@ -2392,16 +2405,19 @@ module ACP
         next if waiting && !waiting.armed
 
         header_valid = valid_response_header?(msg)
+        observed_reply = @session_choices.change_pending?(id_str)
         if !header_valid && !malformed && !v2_wire? && waiting &&
-           (waiting.closing_session || @subagent_registry.setup_pending?(id_str))
+           (observed_reply || waiting.closing_session || @subagent_registry.setup_pending?(id_str))
           response = ProtocolError.new("Invalid JSON-RPC header in ACP v1 session lifecycle reply")
           msg = without_response_outcome(msg)
           wire_frame = nil
         end
         @cursor_registry.try(&.finish_replay(id_str, (msg if header_valid), (wide_frame if header_valid)))
         @session_choices.finish_attachment(id_str)
-        if observed_reply = @session_choices.change_pending?(id_str)
-          @session_choices.finish_change(id_str, Protocol::WireFrame.result_json(msg, wire_frame))
+        if observed_reply
+          # Late replies have no pending channel but still carry cache updates.
+          result = Protocol::WireFrame.result_json(msg, wire_frame) if header_valid
+          @session_choices.finish_change(id_str, result)
         end
         @suggestion_loads.delete(id_str)
         if request = @pending.delete(id_str)
