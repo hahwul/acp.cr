@@ -93,6 +93,12 @@ crystal spec
 crystal tool format
 ```
 
+### Schema checks
+
+CI validates the ACP v1 and v2 initialize, new session and prompt request parameters
+against pinned upstream schemas. To run the same check locally, install
+`check-jsonschema==0.39.0` with pipx and run `bash scripts/check-schema.sh`.
+
 ## Contributing
 
 1. Fork it (<https://github.com/hahwul/acp.cr/fork>)

@@ -26,3 +26,8 @@ jobs:
         run: crystal tool format --check
       - name: Run tests
         run: crystal spec
+      - name: Check serialized examples against upstream schemas
+        if: matrix.crystal == 'latest'
+        run: |
+          pipx install check-jsonschema==0.39.0
+          bash scripts/check-schema.sh
