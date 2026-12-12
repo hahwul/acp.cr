@@ -228,6 +228,7 @@ module ACP
         Protocol::WireFrame.encode(message, io)
         io << '\n'
       end
+      raise ProtocolError.new("ACP frames must be valid UTF-8") unless frame.valid_encoding?
       if @exact_frames && frame.bytesize - 1 > @max_line_bytes
         raise FrameTooLargeError.new("Outgoing ACP frame exceeds the relay line limit")
       end
@@ -603,6 +604,9 @@ module ACP
     end
 
     private def decode_frame(line : String) : IncomingFrame
+      # The String lexer can pass invalid bytes through inside JSON strings.
+      # Exact frames perform the same check in WireFrame.new.
+      raise JSON::ParseException.new("ACP frames must be valid UTF-8", 1, 1) unless line.valid_encoding?
       value = JSON.parse(line)
       envelope = value.as_h?
       method = envelope.try(&.["method"]?).try(&.as_s?)
