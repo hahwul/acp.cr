@@ -38,39 +38,51 @@ module ACP
       private def self.valid_submission?(field : ElicitationPropertySchema, value : RawJson, *, v2 : Bool) : Bool
         case field.property_type
         when "string"
-          text = value.as_s?
-          return false unless text && within_bounds?(text.size, field.min_length, field.max_length)
-          return false if (options = field.enum_values) && !options.includes?(text)
-          return false if (options = field.one_of) && !options.any? { |option| option.const_value == text }
-
-          return false unless ElicitationStringFormat.valid?(field.format, text, v2: v2)
-
-          pattern = field.pattern
-          v2 || pattern.nil? || compile_pattern(pattern).matches?(text)
+          valid_text?(field, value, v2: v2)
         when "integer"
           input = value.as_i64?
           !input.nil? && within_bounds?(input, field.minimum, field.maximum)
         when "number"
-          return false unless ElicitationNumber.project(value)
-
-          minimum = field.minimum_raw
-          maximum = field.maximum_raw
-          (minimum.nil? || compare_numbers(value, minimum) >= 0) &&
-            (maximum.nil? || compare_numbers(value, maximum) <= 0)
+          valid_number?(field, value)
         when "boolean"
           value.json.in?("true", "false")
         when "array"
-          selections = value.elements?
-          return false unless selections && within_bounds?(selections.size, field.min_items, field.max_items)
-
-          items = field.items.not_nil!
-          options = items.enum_values || items.any_of.try(&.map(&.const_value))
-          selections.all? { |selection| (choice = selection.as_s?) && (!options || options.includes?(choice)) }
+          valid_selections?(field, value)
         else
           !v2 && v1_content_value?(value)
         end
       rescue Regex::Error
         false
+      end
+
+      private def self.valid_text?(field : ElicitationPropertySchema, value : RawJson, *, v2 : Bool) : Bool
+        text = value.as_s?
+        return false unless text && within_bounds?(text.size, field.min_length, field.max_length)
+        return false if (options = field.enum_values) && !options.includes?(text)
+        return false if (options = field.one_of) && !options.any? { |option| option.const_value == text }
+
+        return false unless ElicitationStringFormat.valid?(field.format, text, v2: v2)
+
+        pattern = field.pattern
+        v2 || pattern.nil? || compile_pattern(pattern).matches?(text)
+      end
+
+      private def self.valid_number?(field : ElicitationPropertySchema, value : RawJson) : Bool
+        return false unless ElicitationNumber.project(value)
+
+        minimum = field.minimum_raw
+        maximum = field.maximum_raw
+        (minimum.nil? || compare_numbers(value, minimum) >= 0) &&
+          (maximum.nil? || compare_numbers(value, maximum) <= 0)
+      end
+
+      private def self.valid_selections?(field : ElicitationPropertySchema, value : RawJson) : Bool
+        selections = value.elements?
+        return false unless selections && within_bounds?(selections.size, field.min_items, field.max_items)
+
+        return false unless items = field.items
+        options = items.enum_values || items.any_of.try(&.map(&.const_value))
+        selections.all? { |selection| (choice = selection.as_s?) && (!options || options.includes?(choice)) }
       end
 
       private def self.v1_content_value?(value : RawJson) : Bool
@@ -129,77 +141,99 @@ module ACP
           invalid("Ambiguous form property type")
         end
         type = raw.field("type").try(&.as_s?) || invalid("Form property requires a type")
-        fields = case type
-                 when "string"
-                   if v2
-                     property_fields(raw, {"minLength", "maxLength", "format", "enum", "oneOf"})
-                   else
-                     property_fields(raw, {"minLength", "maxLength", "format", "enum", "oneOf", "pattern"})
-                   end
-                 when "number", "integer"
-                   property_fields(raw, {"minimum", "maximum"})
-                 when "array"
-                   property_fields(raw, {"minItems", "maxItems", "items"})
-                 when "boolean"
-                   property_fields(raw, Tuple.new)
-                 else
-                   return nil if v2
-                   property_fields(raw, Tuple.new)
-                 end
+        fields = property_members(raw, type, v2: v2) || return
         property = ElicitationPropertySchema.new(type, title: fields["title"]?.try(&.as_s?),
           description: fields["description"]?.try(&.as_s?))
         default = fields["default"]?
         case type
         when "string"
-          property.min_length = constraint(fields["minLength"]?, "minLength") { |value| unsigned_digits(value).to_u32? }
-          property.max_length = constraint(fields["maxLength"]?, "maxLength") { |value| unsigned_digits(value).to_u32? }
-          check_range(property.min_length, property.max_length, "string length")
-          property.format = constraint(fields["format"]?, "format", &.as_s?)
-          property.enum_values = strings(fields["enum"]?, "enum", nonempty: v2)
-          property.one_of = titled_choices(fields["oneOf"]?, "oneOf", nonempty: v2)
-          if v2 && property.enum_values && property.one_of
-            invalid("Form property cannot specify both enum and oneOf")
-          end
-          unless v2
-            property.pattern = constraint(fields["pattern"]?, "pattern", &.as_s?)
-            if pattern = property.pattern
-              compile_pattern(pattern, search: false)
-              compile_pattern(pattern)
-            end
-          end
-          property.default = default.try(&.as_s?).try { |value| JSON::Any.new(value) }
+          property = configure_string(property, fields, v2: v2)
         when "number", "integer"
-          integer = type == "integer"
-          minimum = numeric_bound(fields["minimum"]?, "minimum", integer: integer)
-          maximum = numeric_bound(fields["maximum"]?, "maximum", integer: integer)
-          if minimum && maximum && compare_numbers(minimum, maximum) > 0
-            invalid("Form numeric value has a minimum above its maximum")
-          end
-          property.minimum_raw = minimum
-          property.maximum_raw = maximum
-          property.default_raw = default if default && ElicitationNumber.project(default, integer: integer)
+          property = configure_number(property, fields)
         when "boolean"
           case default.try(&.json)
           when "true"  then property.default = JSON::Any.new(true)
           when "false" then property.default = JSON::Any.new(false)
           end
         when "array"
-          items = fields["items"]? || invalid("Array form property requires items")
-          property.min_items = constraint(fields["minItems"]?, "minItems") { |value| unsigned_digits(value).to_u64? }
-          property.max_items = constraint(fields["maxItems"]?, "maxItems") { |value| unsigned_digits(value).to_u64? }
-          check_range(property.min_items, property.max_items, "selection count")
-          property.items = select_items(items, v2: v2) || return nil
-          property.default = default.try(&.elements?).try do |values|
-            JSON::Any.new(values.compact_map { |value| value.as_s?.try { |item| JSON::Any.new(item) } })
-          end
+          property = configure_array(property, fields, v2: v2) || return
         else
           property.default = default.try(&.to_json_any?)
         end
         with_metadata(property, fields["_meta"]?)
       end
 
+      private def self.property_members(raw : RawJson, type : String, *, v2 : Bool) : Hash(String, RawJson)?
+        case type
+        when "string"
+          if v2
+            property_fields(raw, {"minLength", "maxLength", "format", "enum", "oneOf"})
+          else
+            property_fields(raw, {"minLength", "maxLength", "format", "enum", "oneOf", "pattern"})
+          end
+        when "number", "integer"
+          property_fields(raw, {"minimum", "maximum"})
+        when "array"
+          property_fields(raw, {"minItems", "maxItems", "items"})
+        when "boolean"
+          property_fields(raw, Tuple.new)
+        else
+          return if v2
+          property_fields(raw, Tuple.new)
+        end
+      end
+
+      private def self.configure_string(property : ElicitationPropertySchema, fields : Hash(String, RawJson), *, v2 : Bool) : ElicitationPropertySchema
+        property.min_length = constraint(fields["minLength"]?, "minLength") { |value| unsigned_digits(value).to_u32? }
+        property.max_length = constraint(fields["maxLength"]?, "maxLength") { |value| unsigned_digits(value).to_u32? }
+        check_range(property.min_length, property.max_length, "string length")
+        property.format = constraint(fields["format"]?, "format", &.as_s?)
+        property.enum_values = strings(fields["enum"]?, "enum", nonempty: v2)
+        property.one_of = titled_choices(fields["oneOf"]?, "oneOf", nonempty: v2)
+        if v2 && property.enum_values && property.one_of
+          invalid("Form property cannot specify both enum and oneOf")
+        end
+        unless v2
+          property.pattern = constraint(fields["pattern"]?, "pattern", &.as_s?)
+          if pattern = property.pattern
+            compile_pattern(pattern, search: false)
+            compile_pattern(pattern)
+          end
+        end
+        property.default = fields["default"]?.try(&.as_s?).try { |value| JSON::Any.new(value) }
+        property
+      end
+
+      private def self.configure_number(property : ElicitationPropertySchema, fields : Hash(String, RawJson)) : ElicitationPropertySchema
+        integer = property.property_type == "integer"
+        minimum = numeric_bound(fields["minimum"]?, "minimum", integer: integer)
+        maximum = numeric_bound(fields["maximum"]?, "maximum", integer: integer)
+        if minimum && maximum && compare_numbers(minimum, maximum) > 0
+          invalid("Form numeric value has a minimum above its maximum")
+        end
+        property.minimum_raw = minimum
+        property.maximum_raw = maximum
+        if (default = fields["default"]?) && ElicitationNumber.project(default, integer: integer)
+          property.default_raw = default
+        end
+        property
+      end
+
+      private def self.configure_array(property : ElicitationPropertySchema, fields : Hash(String, RawJson), *, v2 : Bool) : ElicitationPropertySchema?
+        items = fields["items"]? || invalid("Array form property requires items")
+        property.min_items = constraint(fields["minItems"]?, "minItems") { |value| unsigned_digits(value).to_u64? }
+        property.max_items = constraint(fields["maxItems"]?, "maxItems") { |value| unsigned_digits(value).to_u64? }
+        check_range(property.min_items, property.max_items, "selection count")
+        property.items = select_items(items, v2: v2) || return
+        property.default = fields["default"]?.try(&.elements?).try do |values|
+          JSON::Any.new(values.compact_map { |value| value.as_s?.try { |item| JSON::Any.new(item) } })
+        end
+        property
+      end
+
       private def self.property_fields(raw : RawJson, keys : Tuple) : Hash(String, RawJson)
-        raw.unambiguous_patch(required: keys, optional: {"title", "description", "default", "_meta"}).members?.not_nil!
+        source = raw.unambiguous_patch(required: keys, optional: {"title", "description", "default", "_meta"})
+        source.members? || invalid("Form property must be an object")
       end
 
       private def self.select_items(raw : RawJson, *, v2 : Bool) : MultiSelectItems?

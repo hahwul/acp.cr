@@ -13463,3 +13463,36 @@ describe "exact transport line limits" do
     transport.try(&.close)
   end
 end
+
+describe "Elicitation dates at the lower year boundary" do
+  it "validates calendar dates and timestamps without losing year zero" do
+    {true, false}.each do |v2|
+      {"date" => "", "date-time" => "T00:00:00Z"}.each do |format, suffix|
+        form = ACP::Protocol::RawJson.from_json(%({"type":"object","properties":{"when":{"type":"string","format":"#{format}"}}}))
+        valid = ACP::Protocol::RawJson.from_json({"when" => "0000-02-29#{suffix}"}.to_json)
+        ACP::Protocol::FormElicitation.validate_submission(form, valid, v2: v2)
+        invalid = ACP::Protocol::RawJson.from_json({"when" => "0000-02-30#{suffix}"}.to_json)
+        expect_raises(JSON::ParseException, /does not match/) do
+          ACP::Protocol::FormElicitation.validate_submission(form, invalid, v2: v2)
+        end
+      end
+    end
+  end
+
+  it "accepts ISO week and ordinal dates only for v1 and checks their bounds" do
+    form = ACP::Protocol::RawJson.from_json(%({"type":"object","properties":{"when":{"type":"string","format":"date-time"}}}))
+    %w[0000-W01-1T00:00Z 0000W527T120000Z 0000-366T00:00Z].each do |value|
+      content = ACP::Protocol::RawJson.from_json({"when" => value}.to_json)
+      ACP::Protocol::FormElicitation.validate_submission(form, content, v2: false)
+      expect_raises(JSON::ParseException) do
+        ACP::Protocol::FormElicitation.validate_submission(form, content, v2: true)
+      end
+    end
+    %w[0000-W00-1T00:00Z 0000-W53-1T00:00Z 0000-W52-8T00:00Z 0000-367T00:00Z].each do |value|
+      content = ACP::Protocol::RawJson.from_json({"when" => value}.to_json)
+      expect_raises(JSON::ParseException, /does not match/) do
+        ACP::Protocol::FormElicitation.validate_submission(form, content, v2: false)
+      end
+    end
+  end
+end

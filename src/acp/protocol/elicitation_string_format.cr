@@ -1,5 +1,6 @@
 require "socket"
 require "./content_block"
+require "./rfc3339_timestamp"
 
 module ACP
   module Protocol
@@ -9,8 +10,8 @@ module ACP
         case format
         when "email"     then mailbox?(value)
         when "uri"       then Protocol.absolute_uri_syntax?(value)
-        when "date"      then !calendar_date(value).nil?
-        when "date-time" then date_time?(value) || (!v2 && iso8601?(value))
+        when "date"      then calendar_date?(value)
+        when "date-time" then OptionalRfc3339Timestamp.valid?(value) || (!v2 && iso8601?(value))
         else                  true
         end
       end
@@ -59,18 +60,19 @@ module ACP
 
       private def self.ipv4_octets(address : String) : Array(Int32)?
         octets = address.split('.')
-        return unless octets.size == 4 && octets.all? { |octet| octet.matches?(/\A[0-9]{1,3}\z/) }
+        return unless octets.size == 4 && octets.all?(&.matches?(/\A[0-9]{1,3}\z/))
 
         values = octets.map(&.to_i)
         values if values.all? { |octet| octet <= 255 }
       end
 
-      private def self.calendar_date(value : String) : {Int32, Int32, Int32}?
+      private def self.calendar_date?(value : String) : Bool
         match = /\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z/.match(value)
-        return unless match
+        return false unless match
 
-        year, month, day = match[1].to_i, match[2].to_i, match[3].to_i
-        {year, month, day} if 1 <= month <= 12 && 1 <= day <= Time.days_in_month(year, month)
+        year = OptionalRfc3339Timestamp.calendar_year(match[1].to_i)
+        month, day = match[2].to_i, match[3].to_i
+        1 <= month <= 12 && 1 <= day <= Time.days_in_month(year, month)
       end
 
       private def self.iso8601?(value : String) : Bool
@@ -85,35 +87,19 @@ module ACP
 
       private def self.iso8601_date?(date : String) : Bool
         if match = /\A([0-9]{4})(-?)([0-9]{2})\2([0-9]{2})\z/.match(date)
-          return !calendar_date("#{match[1]}-#{match[3]}-#{match[4]}").nil?
+          return calendar_date?("#{match[1]}-#{match[3]}-#{match[4]}")
         end
         if match = /\A([0-9]{4})-?([0-9]{3})\z/.match(date)
-          days = Time.leap_year?(match[1].to_i) ? 366 : 365
+          days = Time.days_in_year(OptionalRfc3339Timestamp.calendar_year(match[1].to_i))
           return 1 <= match[2].to_i <= days
         end
         if match = /\A([0-9]{4})(-?)W([0-9]{2})\2[1-7]\z/.match(date)
           # December 28 always belongs to the final ISO week of its year.
-          _, last_week = Time.utc(match[1].to_i, 12, 28).calendar_week
+          year = OptionalRfc3339Timestamp.calendar_year(match[1].to_i)
+          _, last_week = Time.utc(year, 12, 28).calendar_week
           return 1 <= match[3].to_i <= last_week
         end
         false
-      end
-
-      private def self.date_time?(value : String) : Bool
-        # RFC 3339 permits lowercase separators, arbitrary fraction digits,
-        # a numeric offset, and second 60 at the end of a UTC month.
-        match = /\A([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)(?:\.[0-9]+)?(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))\z/.match(value)
-        return false unless match && (date = calendar_date(match[1]))
-        return true unless match[4] == "60"
-
-        year, month, day = date
-        utc_minute = match[2].to_i * 60 + match[3].to_i
-        if sign = match[5]?
-          offset = match[6].to_i * 60 + match[7].to_i
-          utc_minute += sign == "-" ? offset : -offset
-        end
-        (utc_minute == 23 * 60 + 59 && day == Time.days_in_month(year, month)) ||
-          (utc_minute == -1 && day == 1)
       end
     end
   end
