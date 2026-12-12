@@ -13496,3 +13496,89 @@ describe "Elicitation dates at the lower year boundary" do
     end
   end
 end
+
+describe "Request timeout validation before writing" do
+  it "rejects unusable raw request deadlines without sending or consuming an ID" do
+    transport = SignalingTransport.new
+    client = ACP::Client.new(transport)
+    params = JSON.parse("{}")
+    {Float64::INFINITY, -Float64::INFINITY, Float64::NAN, Float64::MAX, -0.5}.each do |timeout|
+      expect_raises(ArgumentError, /timeout/) { client.send_request_raw("_probe", params, timeout) }
+    end
+    transport.sent_messages.should be_empty
+    spawn do
+      request = next_answer(transport)
+      transport.inject_raw(%({"jsonrpc":"2.0","id":#{request["id"]},"result":true}))
+    end
+    client.send_request_raw("_probe", params, 2.0).as_bool.should be_true
+    transport.sent_messages.first["id"].as_i.should eq(1)
+  ensure
+    client.try(&.close)
+  end
+
+  it "allows a v2 handshake retry after a non-representable default timeout" do
+    transport = SignalingTransport.new
+    client = ACP::V2::Client.new(transport)
+    client.request_timeout = Float64::MAX
+    expect_raises(ArgumentError, /timeout/) { client.initialize_connection }
+    transport.sent_messages.should be_empty
+    client.initialization_result.should be_nil
+    client.request_timeout = 2.0
+    spawn do
+      offer = next_answer(transport)
+      transport.inject_raw(%({"jsonrpc":"2.0","id":#{offer["id"]},"result":{"protocolVersion":2,"info":{"name":"agent","version":"1"}}}))
+    end
+    client.initialize_connection.protocol_version.should eq(2_u16)
+  ensure
+    client.try(&.close)
+  end
+end
+
+describe "Session choices and invalid JSON-RPC response headers" do
+  it "rejects an invalid v1 setter reply without replacing the previous options" do
+    transport = ChoiceStateTransport.new
+    transport.replies["initialize"] = %("result":{"protocolVersion":1})
+    original = choice_state_option("id", "fast", ["fast", "large"])
+    transport.replies["session/new"] = %("result":{"sessionId":"s","configOptions":[#{original}]})
+    client = ACP::Client.new(transport)
+    client.request_timeout = 2.0
+    client.initialize_connection
+    client.session_new("/work")
+    2.times { next_answer(transport) }
+
+    spawn do
+      request = next_answer(transport)
+      transport.inject_raw(%({"jsonrpc":"1.0","id":#{request["id"]},"result":{"configOptions":[]}}))
+    end
+    expect_raises(ACP::ProtocolError, /Invalid JSON-RPC header/) { client.session_set_config_option("model", "large") }
+    client.session_config_options.not_nil!.first.current_value.should eq("fast")
+
+    transport.replies["session/set_config_option"] = %("result":{"configOptions":[]})
+    client.session_set_config_option("model", "large")
+    client.session_config_options.should eq([] of ACP::Protocol::ConfigOption)
+  ensure
+    client.try(&.close)
+  end
+
+  it "ignores an invalid late reply after the setter times out" do
+    transport = ChoiceStateTransport.new
+    transport.replies["initialize"] = %("result":{"protocolVersion":1})
+    original = choice_state_option("id", "fast", ["fast", "large"])
+    transport.replies["session/new"] = %("result":{"sessionId":"s","configOptions":[#{original}]})
+    client = ACP::Client.new(transport)
+    client.request_timeout = 2.0
+    client.initialize_connection
+    client.session_new("/work")
+    2.times { next_answer(transport) }
+
+    client.request_timeout = 0.01
+    expect_raises(ACP::RequestTimeoutError) { client.session_set_config_option("model", "large") }
+    request = next_answer(transport)
+    transport.inject_raw(%({"id":#{request["id"]},"result":{"configOptions":[]}}))
+    client.request_timeout = 2.0
+    choice_state_barrier(client, transport)
+    client.session_config_options.not_nil!.first.current_value.should eq("fast")
+  ensure
+    client.try(&.close)
+  end
+end

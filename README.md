@@ -65,6 +65,11 @@ Agent's selection. [Client API](https://acp.cr.hahwul.com/api-reference/client/#
 To build a draft ACP proxy chain, compose `ACP::Proxy` and `ACP::Conductor`
 over stdio. [Proxy Chains guide](https://acp.cr.hahwul.com/user-guide/proxy-chains/)
 
+Request and prompt timeouts are measured in seconds. Set a timeout to
+`nil` to wait indefinitely. A negative, non-finite or unrepresentable
+duration raises `ArgumentError` before the request is sent. A timeout of
+zero checks for an immediately available reply.
+
 ## Examples
 
 Several examples are provided in the `examples/` directory:

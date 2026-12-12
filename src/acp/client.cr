@@ -173,12 +173,13 @@ module ACP
     # Client info to send during initialization.
     property client_info : Protocol::ClientInfo
 
-    # Default timeout for requests (in seconds). Nil means no timeout.
+    # Default request timeout in seconds. Use a finite, nonnegative duration
+    # or nil to wait indefinitely. Invalid timeouts fail before the write.
     property request_timeout : Float64? = 30.0
 
     # Timeout for session/prompt requests (in seconds). Prompts can take
     # significantly longer than other requests, so this defaults to 5 minutes.
-    # Set to nil to wait indefinitely.
+    # Use a finite, nonnegative duration or nil to wait indefinitely.
     property prompt_timeout : Float64? = 300.0
 
     # Resolves custom system prompt modes advertised through an ACP extension.
@@ -1463,7 +1464,7 @@ module ACP
     #
     # - `method` — the RPC method name.
     # - `params` — the request parameters (JSON::Serializable).
-    # - `timeout` — optional timeout in seconds (nil = use default).
+    # - `timeout` — optional timeout in seconds (nil = no timeout).
     #
     # Returns the `result` field from the response as JSON::Any.
     # Raises `JsonRpcError` if the response contains an error.
@@ -1735,6 +1736,10 @@ module ACP
     ) : PendingResponse
       raise ConnectionClosedError.new if closed?
 
+      # A local conversion failure must not leave a pending request or send
+      # an operation that the caller believes failed before reaching the Agent.
+      timeout_span = timeout.try { |seconds| request_timeout_span(seconds) }
+
       # Generate a unique ID and build the frame before registering it.
       # Serialization can fail without leaving a request or setup pending.
       response_channel = Channel(PendingResponse).new(1)
@@ -1752,124 +1757,13 @@ module ACP
       end
       params = message["params"]?.try(&.as_h?)
       mcp_servers = mcp_declarations(method, params)
-      close_on_missing = method == Protocol::AgentMethod::SESSION_CLOSE ||
-                         (v2_wire? && method == Protocol::AgentMethod::SESSION_DELETE)
-      if close_on_missing || method == Protocol::AgentMethod::SESSION_ARCHIVE
-        closing_session = params.try(&.["sessionId"]?).try(&.as_s?)
-      end
-      if method == Protocol::AgentMethod::SESSION_FORK
-        fork_source = params.try(&.["sessionId"]?).try(&.as_s?)
-        creating_session = method if fork_source
-      elsif method == Protocol::AgentMethod::SESSION_NEW
-        creating_session = method
-      end
-      if !v2_wire? && method == Protocol::AgentMethod::SESSION_LOAD
-        loading_session = params.try(&.["sessionId"]?).try(&.as_s?)
-      end
-
-      fork_cursor = nil
-      initialize = method == Protocol::AgentMethod::INITIALIZE
-      resource_offer = v1_resource_offer(params) if initialize && !v2_wire?
-      v2_request = v2_wire? && !initialize
-      changes_choice = @session_choices.change_method?(method)
-      session_setup = SESSION_SETUP_METHODS.includes?(method)
-      entity_cancel = @subagent_registry.entity_cancel?(method)
-      arm_at_write = initialize || session_setup || !!closing_session || v2_wire? || changes_choice || entity_cancel
-      @pending_mutex.synchronize do
-        raise ConnectionClosedError.new if @disconnected
-        check_v2_request_order(initialize) if v2_wire?
-        fork_cursor = fork_cursor_grant(params) if check_fork_cursor
-        begin
-          @session_choices.start_attachment(id_str, method, params)
-          reserve_cursor_replay(id_str, method, params)
-          @subagent_registry.request_sent(id_str, method, params)
-        rescue ex
-          @session_choices.finish_attachment(id_str)
-          @cursor_registry.try(&.finish_replay(id_str))
-          raise ex
-        end
-        @pending[id_str] = PendingRequest.new(response_channel, closing_session, close_on_missing, creating_session, fork_source, fork_cursor,
-          on_result, on_response, !arm_at_write, exact_response: exact_response, v1_resource_offer: resource_offer)
-        if initialize && v2_wire?
-          @initialize_request = id_str
-          @v2_initialize_armed = false
-        end
-      end
+      plan = request_plan(method, params)
+      pending = register_request(id_str, plan, response_channel, on_result, on_response,
+        check_fork_cursor, exact_response)
       begin
-        if v2_wire? && initialize
-          preflight = -> do
-            @pending_mutex.synchronize do
-              raise ConnectionClosedError.new if @disconnected
-
-              @pending[id_str] = @pending[id_str].copy_with(armed: true)
-              @v2_initialize_armed = true
-            end
-            nil
-          end
-          if wire_frame
-            @transport.send_wire(wire_frame, &preflight)
-          else
-            @transport.send_checked(message, &preflight)
-          end
-        elsif wire_frame || fork_cursor || arm_at_write || before_send || mcp_servers
-          preflight = -> do
-            refresh_fork_grant(id_str, params) if fork_cursor
-            before_send.try(&.call)
-            @mcp_provider.publish(mcp_servers) if mcp_servers
-            if arm_at_write
-              @pending_mutex.synchronize do
-                raise ConnectionClosedError.new if @disconnected
-
-                if changes_choice
-                  @session_choices.start_change(id_str, method, params, validate: validate_choice,
-                    allow_boolean: v2_wire? || @v1_boolean_config_supported)
-                end
-                @subagent_registry.check_entity_cancel(method, params) if entity_cancel
-                if session_setup || closing_session
-                  @session_lifecycle_order += 1
-                end
-                if session_setup
-                  # Requests enter replay as the transport is ready to write them.
-                  @cursor_registry.try(&.replay_written(id_str))
-                  @session_choices.attachment_written(id_str)
-                  @subagent_registry.root_setup_written(id_str, @session_lifecycle_order)
-                  if loading_session && @suggestion_content_types
-                    @suggestion_loads[id_str] = loading_session
-                  end
-                end
-                retirement_order = @session_lifecycle_order if closing_session
-                pending = @pending[id_str]
-                if pending.v1_resource_offer
-                  @v1_initialize_write_order += 1
-                  pending = pending.copy_with(v1_initialize_order: @v1_initialize_write_order)
-                end
-                @pending[id_str] = pending.copy_with(armed: true, retirement_order: retirement_order)
-              end
-            end
-            mark_v2_request_sent if v2_request
-          end
-          if wire_frame
-            @transport.send_wire(wire_frame, &preflight)
-          else
-            @transport.send_checked(message, &preflight)
-          end
-        else
-          mark_v2_request_sent if v2_request
-          @transport.send(message)
-        end
+        write_request(id_str, plan, pending, message, wire_frame, before_send, mcp_servers, validate_choice)
       rescue ex
-        cancelled = @pending_mutex.synchronize do
-          pending = @pending.delete(id_str)
-          @session_choices.finish_attachment(id_str)
-          @session_choices.finish_change(id_str)
-          @initialize_request = nil if @initialize_request == id_str
-          @suggestion_loads.delete(id_str)
-          @subagent_registry.request_finished(id_str, &->discard_session_replay(String))
-          settle_early_plan_sessions if creating_session
-          @cursor_registry.try(&.finish_replay(id_str))
-          claim_request_elicitations(id) if pending && v2_wire?
-        end
-        queue_cancelled_session_inputs(cancelled)
+        rollback_request(id, id_str, plan)
         raise ex
       end
 
@@ -1877,8 +1771,8 @@ module ACP
 
       # Wait for the response with optional timeout.
       begin
-        if timeout
-          receive_with_timeout(response_channel, timeout, id)
+        if timeout && timeout_span
+          receive_with_timeout(response_channel, timeout, timeout_span, id)
         else
           response_channel.receive
         end
@@ -1886,6 +1780,146 @@ module ACP
         # `drain_pending_requests` closed it: the connection is gone.
         raise ConnectionClosedError.new("#{@user_closed ? "Client closed" : "Connection lost"} while waiting for response to #{method}")
       end
+    end
+
+    # Snapshot the routing decisions once. Session state itself must still
+    # be checked at registration and again at the transport write boundary.
+    private record RequestPlan,
+      method : String,
+      params : Hash(String, JSON::Any)?,
+      closing_session : String?,
+      close_on_missing : Bool,
+      creating_session : String?,
+      fork_source : String?,
+      loading_session : String?,
+      changes_choice : Bool,
+      session_setup : Bool,
+      entity_cancel : Bool do
+      def initializing? : Bool
+        method == Protocol::AgentMethod::INITIALIZE
+      end
+
+      def arm_at_write? : Bool
+        initializing? || session_setup || !!closing_session || changes_choice || entity_cancel
+      end
+    end
+
+    private def request_plan(method : String, params : Hash(String, JSON::Any)?) : RequestPlan
+      session_id = params.try(&.["sessionId"]?).try(&.as_s?)
+      close_on_missing = method == Protocol::AgentMethod::SESSION_CLOSE ||
+                         (v2_wire? && method == Protocol::AgentMethod::SESSION_DELETE)
+      closing_session = session_id if close_on_missing || method == Protocol::AgentMethod::SESSION_ARCHIVE
+      fork_source = session_id if method == Protocol::AgentMethod::SESSION_FORK
+      creating_session = method if fork_source || method == Protocol::AgentMethod::SESSION_NEW
+      loading_session = session_id if !v2_wire? && method == Protocol::AgentMethod::SESSION_LOAD
+
+      RequestPlan.new(method, params, closing_session, close_on_missing, creating_session, fork_source,
+        loading_session, @session_choices.change_method?(method), SESSION_SETUP_METHODS.includes?(method),
+        @subagent_registry.entity_cancel?(method))
+    end
+
+    private def register_request(id : String, plan : RequestPlan, channel : Channel(PendingResponse),
+                                 on_result : (String -> Nil)?, on_response : (PendingResponse -> Nil)?,
+                                 check_fork_cursor : Bool, exact_response : Bool) : PendingRequest
+      resource_offer = v1_resource_offer(plan.params) if plan.initializing? && !v2_wire?
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        check_v2_request_order(plan.initializing?) if v2_wire?
+        grant = fork_cursor_grant(plan.params) if check_fork_cursor
+        begin
+          @session_choices.start_attachment(id, plan.method, plan.params)
+          reserve_cursor_replay(id, plan.method, plan.params)
+          @subagent_registry.request_sent(id, plan.method, plan.params)
+        rescue ex
+          @session_choices.finish_attachment(id)
+          @cursor_registry.try(&.finish_replay(id))
+          raise ex
+        end
+        if plan.initializing? && v2_wire?
+          @initialize_request = id
+          @v2_initialize_armed = false
+        end
+        @pending[id] = PendingRequest.new(channel, plan.closing_session, plan.close_on_missing,
+          plan.creating_session, plan.fork_source, grant, on_result, on_response,
+          armed: !(v2_wire? || plan.arm_at_write?), exact_response: exact_response, v1_resource_offer: resource_offer)
+      end
+    end
+
+    private def write_request(id : String, plan : RequestPlan, pending : PendingRequest,
+                              message : Hash(String, JSON::Any), wire_frame : Protocol::WireFrame?,
+                              before_send : (-> Nil)?, mcp_servers : Array(String)?, validate_choice : Bool) : Nil
+      if pending.armed && !wire_frame && !pending.fork_cursor && !before_send && !mcp_servers
+        @transport.send(message)
+        return
+      end
+
+      preflight = -> do
+        if v2_wire? && plan.initializing?
+          arm_initialization(id)
+        else
+          refresh_fork_grant(id, plan.params) if pending.fork_cursor
+          before_send.try(&.call)
+          @mcp_provider.publish(mcp_servers) if mcp_servers
+          arm_request(id, plan, validate_choice) unless pending.armed
+        end
+      end
+      if wire_frame
+        @transport.send_wire(wire_frame, &preflight)
+      else
+        @transport.send_checked(message, &preflight)
+      end
+    end
+
+    private def arm_initialization(id : String) : Nil
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        @pending[id] = @pending[id].copy_with(armed: true)
+        @v2_initialize_armed = true
+      end
+    end
+
+    # Re-read the pending entry here so a refreshed fork grant is retained.
+    private def arm_request(id : String, plan : RequestPlan, validate_choice : Bool) : Nil
+      @pending_mutex.synchronize do
+        raise ConnectionClosedError.new if @disconnected
+        if plan.changes_choice
+          @session_choices.start_change(id, plan.method, plan.params, validate: validate_choice,
+            allow_boolean: v2_wire? || @v1_boolean_config_supported)
+        end
+        @subagent_registry.check_entity_cancel(plan.method, plan.params) if plan.entity_cancel
+        @session_lifecycle_order += 1 if plan.session_setup || plan.closing_session
+        mark_setup_written(id, plan.loading_session) if plan.session_setup
+        retirement_order = @session_lifecycle_order if plan.closing_session
+        pending = @pending[id]
+        if pending.v1_resource_offer
+          @v1_initialize_write_order += 1
+          pending = pending.copy_with(v1_initialize_order: @v1_initialize_write_order)
+        end
+        @pending[id] = pending.copy_with(armed: true, retirement_order: retirement_order)
+        @v2_request_sent = true if v2_wire?
+      end
+    end
+
+    private def mark_setup_written(id : String, loading_session : String?) : Nil
+      @cursor_registry.try(&.replay_written(id))
+      @session_choices.attachment_written(id)
+      @subagent_registry.root_setup_written(id, @session_lifecycle_order)
+      @suggestion_loads[id] = loading_session if loading_session && @suggestion_content_types
+    end
+
+    private def rollback_request(id : Int64, key : String, plan : RequestPlan) : Nil
+      cancelled = @pending_mutex.synchronize do
+        pending = @pending.delete(key)
+        @session_choices.finish_attachment(key)
+        @session_choices.finish_change(key)
+        @initialize_request = nil if @initialize_request == key
+        @suggestion_loads.delete(key)
+        @subagent_registry.request_finished(key, &->discard_session_replay(String))
+        settle_early_plan_sessions if plan.creating_session
+        @cursor_registry.try(&.finish_replay(key))
+        claim_request_elicitations(id) if pending && v2_wire?
+      end
+      queue_cancelled_session_inputs(cancelled)
     end
 
     # Runs under the pending mutex so initialization and ordinary requests
@@ -1904,10 +1938,6 @@ module ACP
       elsif !@v2_initialization_result
         raise InvalidStateError.new("ACP v2 initialization is required")
       end
-    end
-
-    private def mark_v2_request_sent : Nil
-      @pending_mutex.synchronize { @v2_request_sent = true }
     end
 
     # Only session setup can publish an MCP registration to the Agent.
@@ -2101,14 +2131,22 @@ module ACP
       )
     end
 
+    private def request_timeout_span(seconds : Float64) : Time::Span
+      unless seconds.finite? && seconds >= 0
+        raise ArgumentError.new("Request timeout must be finite and nonnegative")
+      end
+      seconds.seconds
+    rescue OverflowError
+      raise ArgumentError.new("Request timeout exceeds the supported duration")
+    end
+
     # Waits for a response on the given channel with a timeout.
     private def receive_with_timeout(
       channel : Channel(PendingResponse),
       timeout_seconds : Float64,
+      timeout_span : Time::Span,
       request_id : Int64,
     ) : PendingResponse
-      timeout_span = timeout_seconds.seconds
-
       select
       when response = channel.receive
         response
@@ -2124,11 +2162,7 @@ module ACP
             cancelled = claim_request_elicitations(request_id) if v2_wire?
             @session_choices.expire_attachment(id)
             @session_choices.expire_change(id)
-            if (session_id = pending.closing_session) && (order = pending.retirement_order)
-              @session_choices.retirement_timed_out(session_id) if retirement_applies?(session_id, order)
-              @late_session_retirements[id] = LateSessionRetirement.new(session_id, order, pending.close_on_missing)
-              @late_session_retirements.shift if @late_session_retirements.size > MAX_LATE_SESSION_RETIREMENTS
-            end
+            track_late_retirement(id, pending)
             @subagent_registry.request_timed_out(id, &->discard_session_replay(String))
             settle_early_plan_sessions if pending.creating_session
             initialization = v2_wire? && @initialize_request == id
@@ -2150,6 +2184,14 @@ module ACP
         queue_cancelled_session_inputs(cancelled)
         raise RequestTimeoutError.new(request_id, timeout_seconds)
       end
+    end
+
+    private def track_late_retirement(id : String, pending : PendingRequest) : Nil
+      return unless (session_id = pending.closing_session) && (order = pending.retirement_order)
+
+      @session_choices.retirement_timed_out(session_id) if retirement_applies?(session_id, order)
+      @late_session_retirements[id] = LateSessionRetirement.new(session_id, order, pending.close_on_missing)
+      @late_session_retirements.shift if @late_session_retirements.size > MAX_LATE_SESSION_RETIREMENTS
     end
 
     # Dispatcher
@@ -2350,119 +2392,179 @@ module ACP
       ClientLog.debug { "Could not answer an invalid frame: #{ex.message}" }
     end
 
-    # Handles a response to one of our pending requests.
-    # Finds the corresponding channel by ID and sends the response into it.
-    private def handle_response(msg : JSON::Any, wire_frame : Protocol::WireFrame? = nil, *, initialization_only : Bool = false) : Nil
-      # All Client-issued IDs are integers. Read the response ID without
-      # coercing numbers from a floating-point representation.
+    # The routing projection and exact bytes must always describe the same
+    # outcome. Invalid outcomes are stripped before any cache sees them.
+    private record Reply,
+      id : Int64,
+      key : String,
+      message : JSON::Any,
+      frame : Protocol::WireFrame?,
+      error : ProtocolError? do
+      def payload(exact : Bool) : PendingResponse
+        if failure = error
+          return failure
+        end
+        if wire = frame
+          return wire if exact || message["error"]? || wire.wide_response?
+        end
+        message
+      end
+    end
+
+    private def parse_reply(msg : JSON::Any, frame : Protocol::WireFrame?) : Reply?
+      # Never coerce a floating-point or ambiguous ID to a pending integer.
       unless id = msg["id"]?.try(&.as_i64?)
         ClientLog.warn { "Ignoring response without a usable integer JSON-RPC id" }
         return
       end
 
-      repeated = wire_frame.try { |frame| Protocol::WireFrame.repeated_members(frame.json, *Protocol::WireFrame::RESPONSE_FIELDS) }
+      repeated = frame.try { |wire| Protocol::WireFrame.repeated_members(wire.json, *Protocol::WireFrame::RESPONSE_FIELDS) }
       if repeated.try(&.includes?("id"))
         ClientLog.warn { "Ignoring response with an ambiguous JSON-RPC id" }
         return
       end
-      if malformed = response_outcome_error(msg, wire_frame, repeated)
-        # Finish the request without exposing an invalid outcome to the cache observers.
-        msg = without_response_outcome(msg)
-        wire_frame = nil
+      if malformed = response_outcome_error(msg, frame, repeated)
+        return Reply.new(id, id.to_s, without_response_outcome(msg), nil, malformed)
       end
+      Reply.new(id, id.to_s, msg, frame, nil)
+    end
 
-      id_str = id.to_s
+    # Claim a response exactly once under the mutex. Deliver it outside the
+    # mutex so a blocked write cannot prevent other requests from completing.
+    private def handle_response(msg : JSON::Any, wire_frame : Protocol::WireFrame? = nil, *, initialization_only : Bool = false) : Nil
+      incoming = parse_reply(msg, wire_frame)
+      return unless incoming
 
-      # Take the entry out as the response is delivered: a request gets one
-      # response (JSON-RPC 2.0 §5), and the channel holds exactly one, so a
-      # repeated response must not reach it — sending a second or third copy
-      # into the full channel would block the dispatcher for good.
       cancelled_inputs = nil
       cancelled_elicitations = nil
-      wide_frame = wire_frame if wire_frame.try(&.wide_response?)
-      error_frame = wire_frame if msg["error"]?
-      response = malformed || error_frame || wide_frame || msg
       observed_reply = false
-      channel = @pending_mutex.synchronize do
-        initializing = v2_wire? && @initialize_request == id_str
-        next if initialization_only && !initializing
-        next if initializing && !@v2_initialize_armed
+      delivery = @pending_mutex.synchronize do
+        id = incoming.key
+        initializing = v2_wire? && @initialize_request == id
+        waiting = @pending[id]?
+        next unless accepts_reply?(waiting, initializing, initialization_only)
 
-        waiting = @pending[id_str]?
-        next if waiting && !waiting.armed
-
-        header_valid = valid_response_header?(msg)
-        if !header_valid && !malformed && !v2_wire? && waiting &&
-           (waiting.closing_session || @subagent_registry.setup_pending?(id_str))
-          response = ProtocolError.new("Invalid JSON-RPC header in ACP v1 session lifecycle reply")
-          msg = without_response_outcome(msg)
-          wire_frame = nil
-        end
-        @cursor_registry.try(&.finish_replay(id_str, (msg if header_valid), (wide_frame if header_valid)))
-        @session_choices.finish_attachment(id_str)
-        if observed_reply = @session_choices.change_pending?(id_str)
-          @session_choices.finish_change(id_str, Protocol::WireFrame.result_json(msg, wire_frame))
-        end
-        @suggestion_loads.delete(id_str)
-        if request = @pending.delete(id_str)
-          cancelled_elicitations = claim_request_elicitations(id) if v2_wire?
-          response = wire_frame if request.exact_response && wire_frame && !msg["error"]?
-          if (grant = request.fork_cursor) && response_error_code(msg) == JsonRpcError::INVALID_PARAMS
-            @cursor_registry.try(&.reject_fork(*grant))
+        observed_reply = @session_choices.change_pending?(id)
+        reply = check_session_header(incoming, waiting, observed_reply)
+        finish_reply_tracking(reply, observed_reply)
+        if request = @pending.delete(id)
+          cancelled_elicitations = claim_request_elicitations(reply.id) if v2_wire?
+          response = complete_request(request, reply, initializing)
+          if session_id = request.closing_session
+            cancelled_inputs = finish_retirement(reply.message, session_id, request.retirement_order, request.close_on_missing)
           end
-          if (offer = request.v1_resource_offer) && !malformed
-            response = observe_v1_initialize_response(msg, wire_frame, offer, request.v1_initialize_order) || response
-          end
-          if error = created_session_response_error(request.creating_session, request.fork_source, msg, wire_frame)
-            response = error
-            @subagent_registry.request_finished(id_str, &->discard_session_replay(String))
-          else
-            retired_setup = @subagent_registry.retired_setup?(id_str)
-            @subagent_registry.request_finished(id_str, msg, wire_frame, &->discard_session_replay(String))
-            request.on_response.try(&.call(initializing && wire_frame ? wire_frame : response))
-            if !response.is_a?(ProtocolError) && !retired_setup && (observer = request.on_result) && (result = Protocol::WireFrame.result_json(msg, wire_frame))
-              observer.call(result)
-            end
-          end
-          settle_early_plan_sessions if request.creating_session
-          if (session_id = request.closing_session) && closes_session?(msg, request.close_on_missing)
-            if (closed_sessions = apply_retirement(session_id, request.retirement_order)) && !v2_wire?
-              cancelled_inputs = claim_session_inputs(closed_sessions, elicitations: true)
-            end
-          end
-          request.response
-        elsif retirement = @late_session_retirements.delete(id_str)
+          {request.response, response}
+        elsif retirement = @late_session_retirements.delete(id)
           observed_reply = true
-          session_id = retirement.session_id
-          if closes_session?(msg, retirement.close_on_missing)
-            if (closed_sessions = apply_retirement(session_id, retirement.write_order)) && !v2_wire?
-              cancelled_inputs = claim_session_inputs(closed_sessions, elicitations: true)
-            end
-          elsif valid_response_header?(msg) && retirement_applies?(session_id, retirement.write_order) && response_error_code(msg)
-            @session_choices.retirement_failed(session_id)
-          end
+          cancelled_inputs = finish_retirement(reply.message, retirement.session_id, retirement.write_order,
+            retirement.close_on_missing, late: true)
           nil
-        elsif resumed = @subagent_registry.finish_late_resume(id_str, msg, wire_frame, rejected: !response_error_code(msg).nil?, &->discard_session_replay(String))
-          observed_reply = true
-          session_id, result = resumed
-          apply_session_choices(session_id, result, reattach: true) if result
+        else
+          observed_reply = true if finish_late_resume(reply)
           nil
         end
       end
-      if channel
-        begin
-          answer_cancelled_session_inputs(cancelled_inputs) if cancelled_inputs
-        ensure
-          channel.send(response)
-        end
+
+      if delivery
+        deliver_response(*delivery, cancelled_inputs)
       else
         queue_cancelled_session_inputs(cancelled_inputs)
-        unless observed_reply
-          ClientLog.warn { "Received response for unknown request id=#{id_str}" }
-        end
+        ClientLog.warn { "Received response for unknown request id=#{incoming.key}" } unless observed_reply
       end
     ensure
       queue_cancelled_session_inputs(cancelled_elicitations)
+    end
+
+    private def deliver_response(channel : Channel(PendingResponse), response : PendingResponse,
+                                 cancelled_inputs : Hash(Protocol::RequestId, InFlightRequest)?) : Nil
+      begin
+        answer_cancelled_session_inputs(cancelled_inputs) if cancelled_inputs
+      ensure
+        # The request was already removed from @pending. Always wake its caller.
+        channel.send(response)
+      end
+    end
+
+    # The following completion helpers run under the pending-request mutex.
+    private def accepts_reply?(waiting : PendingRequest?, initializing : Bool, initialization_only : Bool) : Bool
+      return false if initialization_only && !initializing
+      return false if initializing && !@v2_initialize_armed
+      # A timed-out request can still have an outstanding cache update.
+      waiting.nil? || waiting.armed
+    end
+
+    private def check_session_header(reply : Reply, waiting : PendingRequest?, choice : Bool) : Reply
+      return reply if reply.error || v2_wire? || !waiting || valid_response_header?(reply.message)
+      return reply unless choice || waiting.closing_session || @subagent_registry.setup_pending?(reply.key)
+
+      failure = ProtocolError.new("Invalid JSON-RPC header in ACP v1 session lifecycle reply")
+      reply.copy_with(message: without_response_outcome(reply.message), frame: nil, error: failure)
+    end
+
+    private def finish_reply_tracking(reply : Reply, choice : Bool) : Nil
+      valid = valid_response_header?(reply.message)
+      frame = reply.frame
+      wide = frame if valid && frame.try(&.wide_response?)
+      @cursor_registry.try(&.finish_replay(reply.key, (reply.message if valid), wide))
+      @session_choices.finish_attachment(reply.key)
+      if choice
+        # Late replies have no pending channel but still carry cache updates.
+        result = Protocol::WireFrame.result_json(reply.message, frame) if valid
+        @session_choices.finish_change(reply.key, result)
+      end
+      @suggestion_loads.delete(reply.key)
+    end
+
+    private def complete_request(request : PendingRequest, reply : Reply, initializing : Bool) : PendingResponse
+      msg, frame = reply.message, reply.frame
+      response = reply.payload(request.exact_response)
+      if (grant = request.fork_cursor) && response_error_code(msg) == JsonRpcError::INVALID_PARAMS
+        @cursor_registry.try(&.reject_fork(*grant))
+      end
+      if (offer = request.v1_resource_offer) && !reply.error
+        response = observe_v1_initialize_response(msg, frame, offer, request.v1_initialize_order) || response
+      end
+      if error = created_session_response_error(request.creating_session, request.fork_source, msg, frame)
+        response = error
+        @subagent_registry.request_finished(reply.key, &->discard_session_replay(String))
+      else
+        retired = @subagent_registry.retired_setup?(reply.key)
+        @subagent_registry.request_finished(reply.key, msg, frame, &->discard_session_replay(String))
+        request.on_response.try(&.call(initializing && frame ? frame : response))
+        observe_result(request, reply) unless retired || response.is_a?(ProtocolError)
+      end
+      settle_early_plan_sessions if request.creating_session
+      response
+    end
+
+    private def observe_result(request : PendingRequest, reply : Reply) : Nil
+      return unless observer = request.on_result
+      if result = Protocol::WireFrame.result_json(reply.message, reply.frame)
+        observer.call(result)
+      end
+    end
+
+    private def finish_retirement(msg : JSON::Any, session_id : String, order : UInt64?, close_on_missing : Bool,
+                                  *, late : Bool = false) : Hash(Protocol::RequestId, InFlightRequest)?
+      if closes_session?(msg, close_on_missing)
+        if (closed = apply_retirement(session_id, order)) && !v2_wire?
+          return claim_session_inputs(closed, elicitations: true)
+        end
+      elsif late && valid_response_header?(msg) && retirement_applies?(session_id, order) && response_error_code(msg)
+        @session_choices.retirement_failed(session_id)
+      end
+      nil
+    end
+
+    private def finish_late_resume(reply : Reply) : Bool
+      rejected = !response_error_code(reply.message).nil?
+      resumed = @subagent_registry.finish_late_resume(reply.key, reply.message, reply.frame,
+        rejected: rejected, &->discard_session_replay(String))
+      return false unless resumed
+
+      session_id, result = resumed
+      apply_session_choices(session_id, result, reattach: true) if result
+      true
     end
 
     private def without_response_outcome(response : JSON::Any) : JSON::Any
