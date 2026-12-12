@@ -162,7 +162,7 @@ module ACP
         end
         wire = RawJson.new(pull)
         if object_entries_only
-          items = wire.elements?.not_nil!
+          items = wire.elements
           objects = items.select(&.object?)
           if objects.size != items.size
             wire = RawJson.new(JSON::PullParser.new(WireFrame.encode(objects)))

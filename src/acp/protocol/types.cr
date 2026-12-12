@@ -357,7 +357,7 @@ module ACP
           end
 
           wire = PreservedJson.new(source, project_array_objects: true, project_nested_objects: true)
-          servers = wire.value.not_nil!.as_a
+          servers = wire.projected_value.as_a
           unless servers.size == elements.size
             raise JSON::ParseException.new("MCP server entry cannot be represented as an object", *location)
           end
@@ -779,7 +779,7 @@ module ACP
         unless pull.kind.begin_array?
           raise JSON::ParseException.new("Configuration options must be an array", *pull.location)
         end
-        Protocol.parse_config_options(RawJson.new(pull).elements?.not_nil!)
+        Protocol.parse_config_options(RawJson.new(pull).elements)
       end
 
       def self.to_json(value : Array(ConfigOption), json : JSON::Builder) : Nil
@@ -1650,7 +1650,7 @@ module ACP
 
       # The user's decision as JSON::Any, omitting values outside its range.
       def outcome : JSON::Any
-        @outcome_wire.value.not_nil!
+        @outcome_wire.projected_value
       end
 
       # Replaces the decision with an ordinary JSON value.

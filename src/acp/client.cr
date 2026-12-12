@@ -2525,8 +2525,8 @@ module ACP
     private def apply_retirement(session_id : String, order : UInt64?) : Array(String)?
       retire_v1_terminals(session_id, order) unless v2_wire?
       unless retirement_applies?(session_id, order)
-        if v2_wire?
-          @subagent_registry.discard_old_entity_grants(session_id, order.not_nil!)
+        if v2_wire? && order
+          @subagent_registry.discard_old_entity_grants(session_id, order)
           @subagent_registry.runtime_session_ids(session_id).each { |sid| retire_plan_ids(sid, order) }
         end
         return
@@ -2748,7 +2748,7 @@ module ACP
         if (elicitation = entry) && id && elicitation.elicitation_parent_id
           send_request_elicitation_reply(id, elicitation, reply)
         elsif claim_agent_request(id, entry)
-          sent : AgentReply? = nil
+          sent : AgentReply?
           begin
             sent = send_agent_request_reply(reply_id, method_name, terminal, reply)
           ensure
@@ -2812,7 +2812,7 @@ module ACP
     # A terminal becomes visible only when the transport starts its success reply.
     private def send_v1_terminal_created(id : Protocol::RequestId?, terminal : V1Terminal, reply : JSON::Any | Protocol::RawJson) : AgentReply
       terminal_id = if reply.is_a?(Protocol::RawJson)
-                      reply.field("terminalId").not_nil!.as_s?.not_nil!
+                      reply.field("terminalId").try(&.as_s?) || raise ProtocolError.new("Missing terminalId in terminal creation result")
                     else
                       reply["terminalId"].as_s
                     end
@@ -2945,8 +2945,7 @@ module ACP
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Ambiguous elicitation request fields")
       end
 
-      fields = fields.not_nil!
-      unless fields["message"]?.try(&.as_s?)
+      unless fields && fields["message"]?.try(&.as_s?)
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Elicitation requires a message")
       end
 
@@ -3080,7 +3079,7 @@ module ACP
 
       schema = begin
         request = Protocol::FormElicitation.from_json(params_json || params.to_json, v2: false)
-        request.requested_schema_raw.not_nil!
+        request.requested_schema_raw || raise JSON::ParseException.new("Missing form schema", 1, 1)
       rescue ex : JSON::Error
         return Protocol::JsonRpcErrorObject.new(JsonRpcError::INVALID_PARAMS, "Invalid form elicitation: #{ex.message}")
       end
@@ -3110,7 +3109,7 @@ module ACP
     # writer boundary. A reply queued behind other traffic is still cancellable.
     private def send_request_elicitation_reply(id : Protocol::RequestId, entry : InFlightRequest, reply : AgentReply) : Nil
       claimed = false
-      sent : AgentReply? = nil
+      sent : AgentReply?
       preflight = -> do
         raise ConnectionClosedError.new if closed? || @v2_contract_unknown.get
         raise ElicitationReplyClaimed.new unless claim_agent_request(id, entry)

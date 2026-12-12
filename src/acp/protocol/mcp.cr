@@ -177,8 +177,10 @@ module ACP
         builder.object do
           if result = @result
             builder.field("result", result)
+          elsif error = @error
+            builder.field("error", error)
           else
-            builder.field("error", @error.not_nil!)
+            raise ArgumentError.new("MCP response requires an outcome")
           end
           builder.field("_meta", @meta) if @meta
         end

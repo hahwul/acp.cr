@@ -470,7 +470,7 @@ module ACP
             return number
           end
 
-          wire.json.to_f64?.try { |number| number if number.finite? } unless integer
+          wire.json.to_f64?.try { |decimal| decimal if decimal.finite? } unless integer
         end
       end
 

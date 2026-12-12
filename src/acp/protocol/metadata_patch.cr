@@ -82,7 +82,7 @@ module ACP
         return unless patch = meta_raw
 
         fields = previous.try(&.members?) || {} of String => RawJson
-        patch.members?.not_nil!.each do |key, value|
+        patch.members.each do |key, value|
           if value.null?
             fields.delete(key)
           else
@@ -97,7 +97,7 @@ module ACP
         return super unless @metadata_wire.try(&.partial?) && (raw = meta_raw)
 
         result = previous.try(&.dup) || {} of String => JSON::Any
-        raw.members?.not_nil!.each do |key, member|
+        raw.members.each do |key, member|
           if !member.null? && (value = member.to_json_any?)
             result[key] = value
           else

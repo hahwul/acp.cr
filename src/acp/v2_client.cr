@@ -200,7 +200,7 @@ module ACP
 
         def submit_prompt(params : Protocol::RawJson, skill_names : Array(String)?) : Wire::SessionPromptResult
           method = AgentMethod::SESSION_PROMPT
-          session_id = params.field("sessionId").not_nil!.as_s?.not_nil!
+          session_id = params.field("sessionId").try(&.as_s?) || raise ArgumentError.new("ACP v2 prompt requires a sessionId")
           projection = params.to_json_any?
           projected_wire = projection.try { |value| Protocol::WireFrame.encode(value) }
           wire_params = params unless projected_wire == params.json
@@ -232,12 +232,13 @@ module ACP
         private def only_link_size_normalizes?(params : Protocol::RawJson, projected_wire : String?) : Bool
           return false unless projected_wire
 
-          fields = params.members?.not_nil!
+          fields = params.members? || return false
+          prompt = fields["prompt"]?.try(&.elements?) || return false
           normalized_size = Protocol::RawJson.from_json("0")
           changed = false
-          blocks = fields["prompt"].elements?.not_nil!.map do |block|
+          blocks = prompt.map do |block|
             if block.field("type").try(&.as_s?) == "resource_link" && block.field("size").try(&.json) == "-0"
-              members = block.members?.not_nil!
+              members = block.members
               members["size"] = normalized_size
               changed = true
               members
@@ -740,7 +741,8 @@ module ACP
           unless Protocol::WireFrame.unique_members?(payload.json)
             raise ArgumentError.new("ACP v2 prompt content must have unique JSON member names")
           end
-          skills = validate_prompt(caps.prompt, payload.field("prompt").not_nil!.elements?.not_nil!)
+          blocks = payload.field("prompt").try(&.elements?) || raise ArgumentError.new("ACP v2 prompt must be an array")
+          skills = validate_prompt(caps.prompt, blocks)
           # The Agent resolves keyed retries even if the command list has changed
           # since insertion or since an earlier connection.
           @connection.submit_prompt(payload, retry_submission ? nil : skills)

@@ -808,7 +808,7 @@ module ACP
 
       # Representable fields in the full configuration option list.
       def config_options : Array(JSON::Any)
-        @config_options_wire.value.not_nil!.as_a
+        @config_options_wire.projected_value.as_a
       end
 
       # Replaces the full configuration option list.
@@ -826,7 +826,7 @@ module ACP
       # Entries that fail to deserialize or have an unrecognized `type` are
       # skipped (see `Protocol.parse_config_options`).
       def typed_config_options : Array(ConfigOption)
-        Protocol.parse_config_options(config_options_raw.elements?.not_nil!)
+        Protocol.parse_config_options(config_options_raw.elements)
       end
     end
 

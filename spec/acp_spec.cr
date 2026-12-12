@@ -10717,3 +10717,27 @@ describe ACP::V2::SessionDetailsStore do
     store.session_usage("other").should be_nil
   end
 end
+
+describe ACP::Protocol::RawJson do
+  it "distinguishes required arrays and objects from optional probes" do
+    array = ACP::Protocol::RawJson.from_json(%([null,18446744073709551616]))
+    object = ACP::Protocol::RawJson.from_json(%({"items":#{array.json}}))
+    object.members["items"].elements.map(&.json).should eq(%w[null 18446744073709551616])
+    object.elements?.should be_nil
+    array.members?.should be_nil
+    expect_raises(JSON::ParseException, /array/) { object.elements }
+    expect_raises(JSON::ParseException, /object/) { array.members }
+  end
+
+  it "preserves an exact number with no JSON::Any view and keeps explicit null representable" do
+    exact = ACP::Protocol::RawJson.from_json("18446744073709551616")
+    preserved = ACP::Protocol::PreservedJson.new(exact)
+    preserved.value.should be_nil
+    expect_raises(JSON::ParseException) { preserved.projected_value }
+    preserved.raw.json.should eq(exact.json)
+
+    explicit_null = ACP::Protocol::PreservedJson.new(ACP::Protocol::RawJson.from_json("null"))
+    explicit_null.projected_value.raw.should be_nil
+    explicit_null.raw.null?.should be_true
+  end
+end

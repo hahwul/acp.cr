@@ -166,7 +166,7 @@ module ACP
       module Accessors
         # Content fields representable in JSON::Any.
         def content : JSON::Any
-          @content_wire.value.not_nil!
+          @content_wire.projected_value
         end
 
         # Replaces the content of this chunk.
@@ -732,7 +732,7 @@ module ACP
 
       # Embedded text or blob resource fields representable in JSON::Any.
       def resource : JSON::Any
-        @resource_wire.value.not_nil!
+        @resource_wire.projected_value
       end
 
       # Replaces the embedded resource.
