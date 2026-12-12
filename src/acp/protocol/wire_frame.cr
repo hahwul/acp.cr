@@ -215,6 +215,7 @@ module ACP
 
       # Checks the complete JSON syntax and extracts the raw params.
       def initialize(@json : String, *, @exact_params : Bool = false, @require_exact : Bool = false)
+        raise JSON::ParseException.new("ACP frames must be valid UTF-8", 1, 1) unless @json.valid_encoding?
         pull = JSON::PullParser.new(@json)
         if pull.kind.begin_object?
           pull.read_object do |key|

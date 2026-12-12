@@ -1708,6 +1708,33 @@ describe "ACP::Client invalid JSON-RPC frames" do
 end
 
 describe "ACP::StdioTransport unparseable input" do
+  it "rejects malformed UTF-8 and reads the next frame in both decoding modes" do
+    {false, true}.each do |exact|
+      with_wide_stdio(exact_frames: exact) do |transport, agent, replies|
+        agent.puts %({"jsonrpc":"2.0","id":9,"method":"x","params":{"text":"\xff"}})
+        agent.puts %({"jsonrpc":"2.0","method":"_ping"})
+        transport.receive(2.seconds).try(&.["method"].as_s).should eq("_ping")
+
+        response = JSON.parse(replies.gets.not_nil!)
+        response["id"].raw.should be_nil
+        response["error"]["code"].as_i.should eq(ACP::JsonRpcError::PARSE_ERROR)
+      end
+    end
+  end
+
+  it "rejects invalid UTF-8 before preflight or any output" do
+    expect_raises(JSON::ParseException, /UTF-8/) do
+      ACP::Protocol::WireFrame.new(%({"method":"\xff"}))
+    end
+    with_wide_stdio do |transport, _, outgoing|
+      expect_raises(ACP::ProtocolError, /UTF-8/) do
+        transport.send_checked({"method" => JSON::Any.new("bad\xff")}) { fail "unexpected preflight" }
+      end
+      transport.send({"method" => JSON::Any.new("_ping")})
+      JSON.parse(outgoing.gets.not_nil!)["method"].as_s.should eq("_ping")
+    end
+  end
+
   it "answers a line that is not JSON with -32700 and \"id\": null" do
     agent_out_r, agent_out_w = IO.pipe # agent stdout → client
     agent_in_r, agent_in_w = IO.pipe   # client → agent stdin
