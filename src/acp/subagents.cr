@@ -259,7 +259,7 @@ module ACP
     def cancel?(session_id : String) : Bool
       return false if runtime_sync_pending?(session_id)
 
-      @children[session_id]?.try(&.cancel_allowed?) == true
+      @children[session_id]?.try(&.cancel_allowed?) || false
     end
 
     def known_session?(session_id : String) : Bool
@@ -521,7 +521,7 @@ module ACP
         begin
           patch = Protocol::V2::SubagentUpdate.from_json(update_json || Protocol::WireFrame.encode(update))
         rescue JSON::ParseException
-          return nil
+          return
         end
         return announce(session_id, patch, live: !replaying)
       when "state_update"

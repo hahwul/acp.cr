@@ -88,7 +88,7 @@ module ACP
       private def self.v1_content_value?(value : RawJson) : Bool
         return true if value.as_s? || value.json.in?("true", "false") || ElicitationNumber.project(value)
 
-        value.elements?.try(&.all? { |entry| !entry.as_s?.nil? }) == true
+        value.elements?.try(&.all? { |entry| !entry.as_s?.nil? }) || false
       end
 
       private def self.compile_pattern(pattern : String, *, search : Bool = true) : Regex

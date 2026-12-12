@@ -273,7 +273,7 @@ module ACP
           if view = msg.representable
             return view
           end
-        when Nil then return nil
+        when Nil then return
         end
       end
     end
@@ -303,12 +303,12 @@ module ACP
         remaining = deadline - Time.instant
         case msg = receive_frame(Math.max(remaining, Time::Span.zero))
         when JSON::Any then return msg
-        when Nil       then return nil
+        when Nil       then return
         when Protocol::WireFrame
           if view = msg.representable
             return view
           end
-          return nil if Time.instant >= deadline
+          return if Time.instant >= deadline
         end
       end
     end

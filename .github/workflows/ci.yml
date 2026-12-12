@@ -24,6 +24,9 @@ jobs:
         run: shards install
       - name: Check formatting
         run: crystal tool format --check
+      - name: Check source lint and performance rules
+        if: matrix.crystal == 'latest'
+        run: crystal run lib/ameba/src/cli.cr -- --only Lint,Performance src
       - name: Run tests
         run: crystal spec
       - name: Check serialized examples against upstream schemas

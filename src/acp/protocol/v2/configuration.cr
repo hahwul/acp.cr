@@ -11,7 +11,7 @@ module ACP
           def self.new(pull : JSON::PullParser) : self
             wire = ::ACP::Protocol::WireFrame.read_raw(pull)
             {% for member in members %}
-              ::ACP::Protocol::WireFrame.field(wire, {{member}}, unique: true)
+              ::ACP::Protocol::WireFrame.field(wire, {{ member }}, unique: true)
             {% end %}
             previous_def(JSON::PullParser.new(wire))
           end

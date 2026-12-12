@@ -102,10 +102,10 @@ module ACP
         from_json(pull) { |item| OptionalContentValue(T).from_json(item) }
       end
 
-      def self.from_json(pull : JSON::PullParser, &decode : JSON::PullParser -> T?) : Array(T)?
+      def self.from_json(pull : JSON::PullParser, & : JSON::PullParser -> T?) : Array(T)?
         unless pull.kind.begin_array?
           pull.skip
-          return nil
+          return
         end
 
         values = [] of T

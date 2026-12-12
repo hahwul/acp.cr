@@ -89,7 +89,7 @@ module ACP
 
         # Keep capability checks and their write on the same negotiation.
         # Other ordinary requests may proceed while this one waits for its reply.
-        def with_request(&block : -> T) : T forall T
+        def with_request(& : -> T) : T forall T
           @pending_mutex.synchronize do
             check_v2_request_order(false)
             @v2_request_operations += 1

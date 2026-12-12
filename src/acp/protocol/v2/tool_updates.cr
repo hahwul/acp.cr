@@ -343,32 +343,32 @@ module ACP
         include LosslessMetadataPatch
 
         macro raw_payload_field(name, wire_name)
-          @[JSON::Field(key: {{wire_name}}, presence: true, emit_null: true, ignore_serialize: !@{{name.id}}_wire_present)]
-          @{{name.id}}_wire : PreservedJson?
+          @[JSON::Field(key: {{ wire_name }}, presence: true, emit_null: true, ignore_serialize: !@{{ name.id }}_wire_present)]
+          @{{ name.id }}_wire : PreservedJson?
 
           @[JSON::Field(ignore: true)]
-          @{{name.id}}_wire_present : Bool = false
+          @{{ name.id }}_wire_present : Bool = false
 
           # JSON::Any projection when the reported value is representable.
-          def {{name.id}} : JSON::Any?
-            @{{name.id}}_wire.try(&.value)
+          def {{ name.id }} : JSON::Any?
+            @{{ name.id }}_wire.try(&.value)
           end
 
           # Replaces the reported value. Assign nil to clear it explicitly.
-          def {{name.id}}=(value : JSON::Any?) : JSON::Any?
-            @{{name.id}}_wire_present = true
-            @{{name.id}}_wire = value.try { |supplied| PreservedJson.new(supplied) }
+          def {{ name.id }}=(value : JSON::Any?) : JSON::Any?
+            @{{ name.id }}_wire_present = true
+            @{{ name.id }}_wire = value.try { |supplied| PreservedJson.new(supplied) }
             value
           end
 
           # Whether the patch supplies the field, including explicit null.
-          def {{name.id}}_present? : Bool
-            @{{name.id}}_wire_present
+          def {{ name.id }}_present? : Bool
+            @{{ name.id }}_wire_present
           end
 
           # Exact JSON for the supplied value when non-null.
-          def {{name.id}}_raw : RawJson?
-            @{{name.id}}_wire.try(&.raw)
+          def {{ name.id }}_raw : RawJson?
+            @{{ name.id }}_wire.try(&.raw)
           end
         end
 

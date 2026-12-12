@@ -2058,7 +2058,7 @@ module ACP
       @mcp_provider.close(abort_writes: abort_mcp_writes)
       @pending_mutex.synchronize do
         @disconnected = true
-        @pending.each_value { |request| request.response.close }
+        @pending.each_value(&.response.close)
         @pending.clear
         @in_flight.reject! do |_id, request|
           if signal = request.cancellation
@@ -2073,7 +2073,7 @@ module ACP
         @v1_terminals.clear
         @v1_terminal_creates.clear
         @v1_closed_terminal_sessions.clear
-        @url_elicitations.each_value { |elicitation| elicitation.completion = nil }
+        @url_elicitations.each_value(&.completion=(nil))
         @url_elicitations.clear
         @initialize_request = nil
         @known_session_ids.clear
@@ -2485,7 +2485,7 @@ module ACP
       if error && frame && (wire = Protocol::WireFrame.field(frame.json, "error"))
         repeated_error = Protocol::WireFrame.repeated_members(wire, "code", "message")
         unless repeated_error.empty?
-          return ProtocolError.new("Ambiguous JSON-RPC error fields: #{repeated_error.join(", ")}")
+          ProtocolError.new("Ambiguous JSON-RPC error fields: #{repeated_error.join(", ")}")
         end
       end
     end
@@ -3944,7 +3944,7 @@ module ACP
         observe_cursor_update(update_params.session_id, cursor)
       end
       if suggestion_types && (suggestions = update_params.update.as?(Protocol::PromptSuggestionsUpdate))
-        suggestions.suggestions.select! { |suggestion| suggestion.allowed?(suggestion_types) }
+        suggestions.suggestions.select!(&.allowed?(suggestion_types))
         unless handler
           list = Protocol::PromptSuggestionList(Protocol::PromptSuggestion).notification_projection(suggestions.suggestions)
           deliver_suggestion_notification(JSON::Any.new(raw_params), params_json, list)
