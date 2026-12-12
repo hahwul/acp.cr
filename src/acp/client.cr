@@ -2162,11 +2162,7 @@ module ACP
             cancelled = claim_request_elicitations(request_id) if v2_wire?
             @session_choices.expire_attachment(id)
             @session_choices.expire_change(id)
-            if (session_id = pending.closing_session) && (order = pending.retirement_order)
-              @session_choices.retirement_timed_out(session_id) if retirement_applies?(session_id, order)
-              @late_session_retirements[id] = LateSessionRetirement.new(session_id, order, pending.close_on_missing)
-              @late_session_retirements.shift if @late_session_retirements.size > MAX_LATE_SESSION_RETIREMENTS
-            end
+            track_late_retirement(id, pending)
             @subagent_registry.request_timed_out(id, &->discard_session_replay(String))
             settle_early_plan_sessions if pending.creating_session
             initialization = v2_wire? && @initialize_request == id
@@ -2188,6 +2184,14 @@ module ACP
         queue_cancelled_session_inputs(cancelled)
         raise RequestTimeoutError.new(request_id, timeout_seconds)
       end
+    end
+
+    private def track_late_retirement(id : String, pending : PendingRequest) : Nil
+      return unless (session_id = pending.closing_session) && (order = pending.retirement_order)
+
+      @session_choices.retirement_timed_out(session_id) if retirement_applies?(session_id, order)
+      @late_session_retirements[id] = LateSessionRetirement.new(session_id, order, pending.close_on_missing)
+      @late_session_retirements.shift if @late_session_retirements.size > MAX_LATE_SESSION_RETIREMENTS
     end
 
     # Dispatcher
@@ -2388,122 +2392,179 @@ module ACP
       ClientLog.debug { "Could not answer an invalid frame: #{ex.message}" }
     end
 
-    # Handles a response to one of our pending requests.
-    # Finds the corresponding channel by ID and sends the response into it.
-    private def handle_response(msg : JSON::Any, wire_frame : Protocol::WireFrame? = nil, *, initialization_only : Bool = false) : Nil
-      # All Client-issued IDs are integers. Read the response ID without
-      # coercing numbers from a floating-point representation.
+    # The routing projection and exact bytes must always describe the same
+    # outcome. Invalid outcomes are stripped before any cache sees them.
+    private record Reply,
+      id : Int64,
+      key : String,
+      message : JSON::Any,
+      frame : Protocol::WireFrame?,
+      error : ProtocolError? do
+      def payload(exact : Bool) : PendingResponse
+        if failure = error
+          return failure
+        end
+        if wire = frame
+          return wire if exact || message["error"]? || wire.wide_response?
+        end
+        message
+      end
+    end
+
+    private def parse_reply(msg : JSON::Any, frame : Protocol::WireFrame?) : Reply?
+      # Never coerce a floating-point or ambiguous ID to a pending integer.
       unless id = msg["id"]?.try(&.as_i64?)
         ClientLog.warn { "Ignoring response without a usable integer JSON-RPC id" }
         return
       end
 
-      repeated = wire_frame.try { |frame| Protocol::WireFrame.repeated_members(frame.json, *Protocol::WireFrame::RESPONSE_FIELDS) }
+      repeated = frame.try { |wire| Protocol::WireFrame.repeated_members(wire.json, *Protocol::WireFrame::RESPONSE_FIELDS) }
       if repeated.try(&.includes?("id"))
         ClientLog.warn { "Ignoring response with an ambiguous JSON-RPC id" }
         return
       end
-      if malformed = response_outcome_error(msg, wire_frame, repeated)
-        # Finish the request without exposing an invalid outcome to the cache observers.
-        msg = without_response_outcome(msg)
-        wire_frame = nil
+      if malformed = response_outcome_error(msg, frame, repeated)
+        return Reply.new(id, id.to_s, without_response_outcome(msg), nil, malformed)
       end
+      Reply.new(id, id.to_s, msg, frame, nil)
+    end
 
-      id_str = id.to_s
+    # Claim a response exactly once under the mutex. Deliver it outside the
+    # mutex so a blocked write cannot prevent other requests from completing.
+    private def handle_response(msg : JSON::Any, wire_frame : Protocol::WireFrame? = nil, *, initialization_only : Bool = false) : Nil
+      incoming = parse_reply(msg, wire_frame)
+      return unless incoming
 
-      # Take the entry out as the response is delivered: a request gets one
-      # response (JSON-RPC 2.0 §5), and the channel holds exactly one, so a
-      # repeated response must not reach it — sending a second or third copy
-      # into the full channel would block the dispatcher for good.
       cancelled_inputs = nil
       cancelled_elicitations = nil
-      wide_frame = wire_frame if wire_frame.try(&.wide_response?)
-      error_frame = wire_frame if msg["error"]?
-      response = malformed || error_frame || wide_frame || msg
       observed_reply = false
-      channel = @pending_mutex.synchronize do
-        initializing = v2_wire? && @initialize_request == id_str
-        next if initialization_only && !initializing
-        next if initializing && !@v2_initialize_armed
+      delivery = @pending_mutex.synchronize do
+        id = incoming.key
+        initializing = v2_wire? && @initialize_request == id
+        waiting = @pending[id]?
+        next unless accepts_reply?(waiting, initializing, initialization_only)
 
-        waiting = @pending[id_str]?
-        next if waiting && !waiting.armed
-
-        header_valid = valid_response_header?(msg)
-        observed_reply = @session_choices.change_pending?(id_str)
-        if !header_valid && !malformed && !v2_wire? && waiting &&
-           (observed_reply || waiting.closing_session || @subagent_registry.setup_pending?(id_str))
-          response = ProtocolError.new("Invalid JSON-RPC header in ACP v1 session lifecycle reply")
-          msg = without_response_outcome(msg)
-          wire_frame = nil
-        end
-        @cursor_registry.try(&.finish_replay(id_str, (msg if header_valid), (wide_frame if header_valid)))
-        @session_choices.finish_attachment(id_str)
-        if observed_reply
-          # Late replies have no pending channel but still carry cache updates.
-          result = Protocol::WireFrame.result_json(msg, wire_frame) if header_valid
-          @session_choices.finish_change(id_str, result)
-        end
-        @suggestion_loads.delete(id_str)
-        if request = @pending.delete(id_str)
-          cancelled_elicitations = claim_request_elicitations(id) if v2_wire?
-          response = wire_frame if request.exact_response && wire_frame && !msg["error"]?
-          if (grant = request.fork_cursor) && response_error_code(msg) == JsonRpcError::INVALID_PARAMS
-            @cursor_registry.try(&.reject_fork(*grant))
+        observed_reply = @session_choices.change_pending?(id)
+        reply = check_session_header(incoming, waiting, observed_reply)
+        finish_reply_tracking(reply, observed_reply)
+        if request = @pending.delete(id)
+          cancelled_elicitations = claim_request_elicitations(reply.id) if v2_wire?
+          response = complete_request(request, reply, initializing)
+          if session_id = request.closing_session
+            cancelled_inputs = finish_retirement(reply.message, session_id, request.retirement_order, request.close_on_missing)
           end
-          if (offer = request.v1_resource_offer) && !malformed
-            response = observe_v1_initialize_response(msg, wire_frame, offer, request.v1_initialize_order) || response
-          end
-          if error = created_session_response_error(request.creating_session, request.fork_source, msg, wire_frame)
-            response = error
-            @subagent_registry.request_finished(id_str, &->discard_session_replay(String))
-          else
-            retired_setup = @subagent_registry.retired_setup?(id_str)
-            @subagent_registry.request_finished(id_str, msg, wire_frame, &->discard_session_replay(String))
-            request.on_response.try(&.call(initializing && wire_frame ? wire_frame : response))
-            if !response.is_a?(ProtocolError) && !retired_setup && (observer = request.on_result) && (result = Protocol::WireFrame.result_json(msg, wire_frame))
-              observer.call(result)
-            end
-          end
-          settle_early_plan_sessions if request.creating_session
-          if (session_id = request.closing_session) && closes_session?(msg, request.close_on_missing)
-            if (closed_sessions = apply_retirement(session_id, request.retirement_order)) && !v2_wire?
-              cancelled_inputs = claim_session_inputs(closed_sessions, elicitations: true)
-            end
-          end
-          request.response
-        elsif retirement = @late_session_retirements.delete(id_str)
+          {request.response, response}
+        elsif retirement = @late_session_retirements.delete(id)
           observed_reply = true
-          session_id = retirement.session_id
-          if closes_session?(msg, retirement.close_on_missing)
-            if (closed_sessions = apply_retirement(session_id, retirement.write_order)) && !v2_wire?
-              cancelled_inputs = claim_session_inputs(closed_sessions, elicitations: true)
-            end
-          elsif valid_response_header?(msg) && retirement_applies?(session_id, retirement.write_order) && response_error_code(msg)
-            @session_choices.retirement_failed(session_id)
-          end
+          cancelled_inputs = finish_retirement(reply.message, retirement.session_id, retirement.write_order,
+            retirement.close_on_missing, late: true)
           nil
-        elsif resumed = @subagent_registry.finish_late_resume(id_str, msg, wire_frame, rejected: !response_error_code(msg).nil?, &->discard_session_replay(String))
-          observed_reply = true
-          session_id, result = resumed
-          apply_session_choices(session_id, result, reattach: true) if result
+        else
+          observed_reply = true if finish_late_resume(reply)
           nil
         end
       end
-      if channel
-        begin
-          answer_cancelled_session_inputs(cancelled_inputs) if cancelled_inputs
-        ensure
-          channel.send(response)
-        end
+
+      if delivery
+        deliver_response(*delivery, cancelled_inputs)
       else
         queue_cancelled_session_inputs(cancelled_inputs)
-        unless observed_reply
-          ClientLog.warn { "Received response for unknown request id=#{id_str}" }
-        end
+        ClientLog.warn { "Received response for unknown request id=#{incoming.key}" } unless observed_reply
       end
     ensure
       queue_cancelled_session_inputs(cancelled_elicitations)
+    end
+
+    private def deliver_response(channel : Channel(PendingResponse), response : PendingResponse,
+                                 cancelled_inputs : Hash(Protocol::RequestId, InFlightRequest)?) : Nil
+      begin
+        answer_cancelled_session_inputs(cancelled_inputs) if cancelled_inputs
+      ensure
+        # The request was already removed from @pending. Always wake its caller.
+        channel.send(response)
+      end
+    end
+
+    # The following completion helpers run under the pending-request mutex.
+    private def accepts_reply?(waiting : PendingRequest?, initializing : Bool, initialization_only : Bool) : Bool
+      return false if initialization_only && !initializing
+      return false if initializing && !@v2_initialize_armed
+      # A timed-out request can still have an outstanding cache update.
+      waiting.nil? || waiting.armed
+    end
+
+    private def check_session_header(reply : Reply, waiting : PendingRequest?, choice : Bool) : Reply
+      return reply if reply.error || v2_wire? || !waiting || valid_response_header?(reply.message)
+      return reply unless choice || waiting.closing_session || @subagent_registry.setup_pending?(reply.key)
+
+      failure = ProtocolError.new("Invalid JSON-RPC header in ACP v1 session lifecycle reply")
+      reply.copy_with(message: without_response_outcome(reply.message), frame: nil, error: failure)
+    end
+
+    private def finish_reply_tracking(reply : Reply, choice : Bool) : Nil
+      valid = valid_response_header?(reply.message)
+      frame = reply.frame
+      wide = frame if valid && frame.try(&.wide_response?)
+      @cursor_registry.try(&.finish_replay(reply.key, (reply.message if valid), wide))
+      @session_choices.finish_attachment(reply.key)
+      if choice
+        # Late replies have no pending channel but still carry cache updates.
+        result = Protocol::WireFrame.result_json(reply.message, frame) if valid
+        @session_choices.finish_change(reply.key, result)
+      end
+      @suggestion_loads.delete(reply.key)
+    end
+
+    private def complete_request(request : PendingRequest, reply : Reply, initializing : Bool) : PendingResponse
+      msg, frame = reply.message, reply.frame
+      response = reply.payload(request.exact_response)
+      if (grant = request.fork_cursor) && response_error_code(msg) == JsonRpcError::INVALID_PARAMS
+        @cursor_registry.try(&.reject_fork(*grant))
+      end
+      if (offer = request.v1_resource_offer) && !reply.error
+        response = observe_v1_initialize_response(msg, frame, offer, request.v1_initialize_order) || response
+      end
+      if error = created_session_response_error(request.creating_session, request.fork_source, msg, frame)
+        response = error
+        @subagent_registry.request_finished(reply.key, &->discard_session_replay(String))
+      else
+        retired = @subagent_registry.retired_setup?(reply.key)
+        @subagent_registry.request_finished(reply.key, msg, frame, &->discard_session_replay(String))
+        request.on_response.try(&.call(initializing && frame ? frame : response))
+        observe_result(request, reply) unless retired || response.is_a?(ProtocolError)
+      end
+      settle_early_plan_sessions if request.creating_session
+      response
+    end
+
+    private def observe_result(request : PendingRequest, reply : Reply) : Nil
+      return unless observer = request.on_result
+      if result = Protocol::WireFrame.result_json(reply.message, reply.frame)
+        observer.call(result)
+      end
+    end
+
+    private def finish_retirement(msg : JSON::Any, session_id : String, order : UInt64?, close_on_missing : Bool,
+                                  *, late : Bool = false) : Hash(Protocol::RequestId, InFlightRequest)?
+      if closes_session?(msg, close_on_missing)
+        if (closed = apply_retirement(session_id, order)) && !v2_wire?
+          return claim_session_inputs(closed, elicitations: true)
+        end
+      elsif late && valid_response_header?(msg) && retirement_applies?(session_id, order) && response_error_code(msg)
+        @session_choices.retirement_failed(session_id)
+      end
+      nil
+    end
+
+    private def finish_late_resume(reply : Reply) : Bool
+      rejected = !response_error_code(reply.message).nil?
+      resumed = @subagent_registry.finish_late_resume(reply.key, reply.message, reply.frame,
+        rejected: rejected, &->discard_session_replay(String))
+      return false unless resumed
+
+      session_id, result = resumed
+      apply_session_choices(session_id, result, reattach: true) if result
+      true
     end
 
     private def without_response_outcome(response : JSON::Any) : JSON::Any
