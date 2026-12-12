@@ -132,7 +132,7 @@ module ACP
           return unless @type == "select" && (wire = exact_unmapped_json("options"))
 
           options = RawJson.new(JSON::PullParser.new(wire)).elements?
-          return unless options && !options.empty?
+          return if options.nil? || options.empty?
 
           if options.any? { |entry| entry.field("groupId").try(&.as_s?) && entry.field("options").try(&.array?) }
             grouped_select_options(options)
@@ -179,33 +179,32 @@ module ACP
         end
 
         private def flat_select_options(options : Array(RawJson)) : Array(Protocol::ConfigOptionValue)?
-          values = options.map do |option|
+          seen = Set(String).new
+          options.map do |option|
             return unless WireFrame.unique_members?(option.json, recursive: false)
-            Protocol::ConfigOptionValue.from_json(option.json)
+            entry = Protocol::ConfigOptionValue.from_json(option.json)
+            return unless seen.add?(entry.value)
+            entry
           end
-          values if unique_values?(values)
         rescue JSON::Error
           nil
         end
 
         private def grouped_select_options(options : Array(RawJson)) : Array(ConfigOptionGroup)?
-          values = [] of Protocol::ConfigOptionValue
-          groups = options.map do |option|
+          group_ids = Set(String).new
+          values = Set(String).new
+          options.map do |option|
             return unless WireFrame.unique_members?(option.json, recursive: false)
 
             group = ConfigOptionGroup.from_json(option.json)
+            return unless group_ids.add?(group.group_id)
             group_values = group.values
             return if group_values.empty?
-            values.concat(group_values)
+            return unless group_values.all? { |entry| values.add?(entry.value) }
             group
           end
-          groups if groups.map(&.group_id).uniq.size == groups.size && unique_values?(values)
         rescue JSON::Error
           nil
-        end
-
-        private def unique_values?(values : Array(Protocol::ConfigOptionValue)) : Bool
-          values.map(&.value).uniq.size == values.size
         end
       end
 
