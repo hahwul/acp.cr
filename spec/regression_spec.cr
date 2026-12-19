@@ -13582,3 +13582,32 @@ describe "Session choices and invalid JSON-RPC response headers" do
     client.try(&.close)
   end
 end
+
+describe "StdioTransport shutdown" do
+  it "drops unread buffered frames when explicitly closed" do
+    transport = ACP::StdioTransport.new(IO::Memory.new("{}\n{}\n"), IO::Memory.new, buffer_size: 1)
+    Fiber.yield
+    transport.close
+    transport.incoming.receive?.should be_nil
+  end
+
+  it "releases every waiting receiver on EOF" do
+    reader, writer = IO.pipe
+    transport = ACP::StdioTransport.new(reader, IO::Memory.new, buffer_size: 0)
+    finished = Channel(Bool).new(2)
+    2.times { spawn { finished.send(transport.receive.nil?) } }
+    Fiber.yield
+    writer.close
+    2.times do
+      select
+      when done = finished.receive
+        done.should be_true
+      when timeout(2.seconds)
+        fail "receiver blocked after EOF"
+      end
+    end
+  ensure
+    writer.try(&.close)
+    transport.try(&.close)
+  end
+end
