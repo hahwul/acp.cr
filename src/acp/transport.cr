@@ -357,6 +357,10 @@ module ACP
       # nil sentinel) as "transport closed -> nil".
       @close_sent = true
       @incoming.close
+      # Closed channels retain queued frames. Explicit close abandons them,
+      # even when a caller keeps the transport alive after shutdown.
+      while @incoming.receive?
+      end
 
       @writer.close rescue nil
       if close_reader
@@ -599,6 +603,10 @@ module ACP
           @incoming.send(nil)
         rescue Channel::ClosedError
           # Already closed, fine.
+        ensure
+          # The sentinel wakes one receiver. Release any other waiters
+          # without discarding frames queued before EOF.
+          @incoming.close
         end
       end
     end
