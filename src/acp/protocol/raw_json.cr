@@ -105,8 +105,14 @@ module ACP
       # Reads a member without projecting the rest of the object.
       # Set unique to reject a repeated member.
       def field(name : String, *, unique : Bool = false) : RawJson?
-        if object? && (value = WireFrame.field(@json, name, unique: unique))
-          RawJson.new(JSON::PullParser.new(value))
+        RawJson.read_field(@json, name, unique) if object?
+      end
+
+      # WireFrame.field already consumed and compacted the selected value.
+      # Keep the unchecked string constructor private to RawJson.
+      protected def self.read_field(source : String, name : String, unique : Bool) : RawJson?
+        if value = WireFrame.field(source, name, unique: unique)
+          new(value)
         end
       end
 

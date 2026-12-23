@@ -10723,6 +10723,14 @@ describe ACP::V2::SessionDetailsStore do
 end
 
 describe ACP::Protocol::RawJson do
+  it "preserves compact field values, duplicate policy and explicit nulls" do
+    object = ACP::Protocol::RawJson.from_json(%({"x":0, "x": [null, 18446744073709551616, {"n":1.234567890123456789}], "y": null}))
+    object.field("x").not_nil!.json.should eq(%([null,18446744073709551616,{"n":1.234567890123456789}]))
+    expect_raises(JSON::ParseException, /Duplicate JSON member/) { object.field("x", unique: true) }
+    object.field("y").not_nil!.null?.should be_true
+    object.field("missing").should be_nil
+  end
+
   it "distinguishes required arrays and objects from optional probes" do
     array = ACP::Protocol::RawJson.from_json(%([null,18446744073709551616]))
     object = ACP::Protocol::RawJson.from_json(%({"items":#{array.json}}))
