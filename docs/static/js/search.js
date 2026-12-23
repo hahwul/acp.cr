@@ -86,18 +86,30 @@
     var q = term.toLowerCase();
     var results = [];
     for (var i = 0; i < searchData.length; i++) {
+      // Equal scores keep their original order. A title prefix scores
+      // at most 1000 and a content match at most 500.
+      var cutoff = results.length === 10 ? results[9].score : -Infinity;
+      if (cutoff === 1000) break;
+
       var item = searchData[i];
       var titleIdx = item.title.toLowerCase().indexOf(q);
-      var contentIdx = item.content.toLowerCase().indexOf(q);
-      if (titleIdx !== -1 || contentIdx !== -1) {
-        var score = titleIdx !== -1 ? 1000 - titleIdx : Math.max(1, 500 - contentIdx);
-        // Keep only the visible ten, preserving index order for ties.
-        var pos = results.length;
-        while (pos > 0 && results[pos - 1].score < score) pos--;
-        if (pos === 10) continue;
-        if (results.length === 10) results.pop();
-        results.splice(pos, 0, { item: item, score: score, contentIdx: contentIdx });
+      var contentIdx = null;
+      var score;
+      if (titleIdx !== -1) {
+        // Only visible title hits need a content scan for their snippet.
+        score = 1000 - titleIdx;
+      } else {
+        if (cutoff >= 500) continue;
+        contentIdx = item.content.toLowerCase().indexOf(q);
+        if (contentIdx === -1) continue;
+        score = Math.max(1, 500 - contentIdx);
       }
+      if (score <= cutoff) continue;
+
+      var pos = results.length;
+      while (pos > 0 && results[pos - 1].score < score) pos--;
+      if (results.length === 10) results.pop();
+      results.splice(pos, 0, { item: item, score: score, contentIdx: contentIdx });
     }
 
     if (results.length === 0) {
@@ -111,7 +123,9 @@
     var html = '';
     for (var j = 0; j < results.length; j++) {
       var r = results[j].item;
-      var snippet = getSnippet(r.content, term, results[j].contentIdx);
+      var idx = results[j].contentIdx;
+      if (idx === null) idx = r.content.toLowerCase().indexOf(q);
+      var snippet = getSnippet(r.content, term, idx);
       html += '<a class="search-result-item" href="' + r.url + '" data-index="' + j + '">'
         + '<div class="search-result-title">' + highlightMatch(r.title, re) + '</div>'
         + '<div class="search-result-snippet">' + highlightMatch(snippet, re) + '</div>'
