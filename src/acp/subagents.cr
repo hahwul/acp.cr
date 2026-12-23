@@ -160,16 +160,16 @@ module ACP
     end
 
     def runtime_attachment_order(session_id : String) : UInt64?
-      attachment_order(ancestors(session_id).last)
+      attachment_order(root_id(session_id))
     end
 
     def closed_runtime?(session_id : String) : Bool
-      @closed_roots.includes?(ancestors(session_id).last)
+      @closed_roots.includes?(root_id(session_id))
     end
 
     # A closed or unconfirmed root needs a new written setup before cursor updates can apply.
     def accepts_cursor_updates?(session_id : String) : Bool
-      root = ancestors(session_id).last
+      root = root_id(session_id)
       return true unless @closed_roots.includes?(root) || @unconfirmed_roots.includes?(root)
 
       pending = @setup_by_session[root]?
@@ -180,7 +180,7 @@ module ACP
 
     # Returns the order for an attached session or an in-flight reattachment.
     def plan_update_order(session_id : String) : UInt64?
-      root = ancestors(session_id).last
+      root = root_id(session_id)
       pending = @setup_by_session[root]?
       return pending.write_order if pending && pending.written? && !pending.retired?
 
@@ -189,7 +189,7 @@ module ACP
 
     # A new or forked session can report updates before its ID is confirmed.
     def accepts_early_plan_updates?(session_id : String) : Bool
-      !@closed_roots.includes?(ancestors(session_id).last) && creating_session?
+      !@closed_roots.includes?(root_id(session_id)) && creating_session?
     end
 
     def creating_session? : Bool
@@ -204,7 +204,7 @@ module ACP
     end
 
     def resume_timed_out?(session_id : String) : Bool
-      !late_resume(ancestors(session_id).last).nil?
+      !late_resume(root_id(session_id)).nil?
     end
 
     def root_setup_written(id : String, order : UInt64) : Nil
@@ -573,7 +573,7 @@ module ACP
 
       entity = {session_id, key, entity_id}
       if capabilities.try(&.["cancel"]?).try(&.as_h?)
-        root = ancestors(session_id).last
+        root = root_id(session_id)
         pending = @setup_by_session[root]?
         order = pending.try(&.write_order) || late_resume(root).try(&.write_order) || attachment_order(root)
         @cancellable_entities[entity] = order || 0_u64
@@ -590,7 +590,7 @@ module ACP
         return false if child.parent_id != parent_id
       else
         return false if reserved_root?(sid)
-        return false if ancestors(parent_id).includes?(sid)
+        return false if in_lineage?(parent_id, sid)
         child = Child.new(parent_id)
         @children[sid] = child
       end
@@ -627,8 +627,8 @@ module ACP
     end
 
     def current_updates?(session_id : String) : Bool
-      ids = ancestors(session_id)
-      if (setup = setup_for_ancestors(ids)) && setup.written?
+      root, setup = root_and_setup(session_id)
+      if setup && setup.written?
         return false if setup.retired?
 
         if markers = setup.replay_markers
@@ -636,42 +636,56 @@ module ACP
         end
         return setup.method == Protocol::AgentMethod::SESSION_RESUME
       end
-      !@closed_roots.includes?(ids.last) || !late_resume(ids.last).nil?
+      !@closed_roots.includes?(root) || !late_resume(root).nil?
     end
 
     private def runtime_sync_pending?(session_id : String) : Bool
-      ids = ancestors(session_id)
-      if (setup = setup_for_ancestors(ids)) && setup.written?
+      root, setup = root_and_setup(session_id)
+      if setup && setup.written?
         return true
       end
-      @unconfirmed_roots.includes?(ids.last) || !late_resume(ids.last).nil?
+      @unconfirmed_roots.includes?(root) || !late_resume(root).nil?
     end
 
     private def setup_for(session_id : String) : SetupRequest?
       return if @setup_by_session.empty?
 
-      setup_for_ancestors(ancestors(session_id))
+      root_and_setup(session_id)[1]
     end
 
-    private def setup_for_ancestors(ids : Array(String)) : SetupRequest?
-      ids.each do |sid|
-        if setup = @setup_by_session[sid]?
-          return setup
-        end
+    # Walk child to root without materializing a path for every update.
+    # The nearest pending setup takes precedence over one on an ancestor.
+    private def root_and_setup(sid : String) : {String, SetupRequest?}
+      setup = @setup_by_session[sid]?
+      while child = @children[sid]?
+        sid = child.parent_id
+        setup ||= @setup_by_session[sid]?
       end
-      nil
+      {sid, setup}
     end
 
-    private def ancestors(session_id : String) : Array(String)
-      ids = [session_id]
-      while child = @children[ids.last]?
-        ids << child.parent_id
+    private def root_id(sid : String) : String
+      while child = @children[sid]?
+        sid = child.parent_id
       end
-      ids
+      sid
+    end
+
+    private def in_lineage?(sid : String, target : String) : Bool
+      return true if sid == target
+      while child = @children[sid]?
+        sid = child.parent_id
+        return true if sid == target
+      end
+      false
     end
 
     private def descendants(session_id : String) : Array(String)
-      @children.keys.select { |sid| sid != session_id && ancestors(sid).includes?(session_id) }
+      ids = [] of String
+      @children.each do |sid, child|
+        ids << sid if in_lineage?(child.parent_id, session_id)
+      end
+      ids
     end
 
     private def clear_descendant_runtime(session_id : String, *, include_root_entities : Bool = true) : Nil

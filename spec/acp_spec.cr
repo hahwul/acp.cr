@@ -7084,11 +7084,15 @@ describe "ACP draft session archive" do
     take_v2_frame(updates)
     client.session_workspace("child").not_nil!.cwd.should eq("/work")
     client.subagent("child").not_nil!.cancel?.should be_true
+    transport.update("child", %({"sessionUpdate":"subagent_update","sessionId":"grandchild","capabilities":{"cancel":{}}}))
+    take_v2_frame(updates)
+    client.subagent("grandchild").not_nil!.cancel?.should be_true
     expect_raises(ACP::InvalidStateError) { client.session_archive("child") }
 
     client.session_archive("root")
     take_v2_frame(transport.outgoing)["method"].should eq("session/archive")
     client.subagent("child").not_nil!.cancel?.should be_false
+    client.subagent("grandchild").not_nil!.cancel?.should be_false
     client.session_workspace("root").should be_nil
     client.session_unarchive("root")
     take_v2_frame(transport.outgoing)["method"].should eq("session/unarchive")
