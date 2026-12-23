@@ -1,18 +1,32 @@
 (function () {
   var searchData = null;
+  var loading = false;
   var activeIndex = -1;
   var overlay = document.getElementById('searchOverlay');
   var input = document.getElementById('searchInput');
   var resultsEl = document.getElementById('searchResults');
 
-  function loadSearchData(cb) {
-    if (searchData) return cb(searchData);
+  function loadSearchData() {
+    if (searchData || loading) return;
     var base = document.querySelector('link[rel="stylesheet"][href*="/css/"]').href;
     var searchUrl = base.substring(0, base.indexOf('/css/')) + '/search.json';
+    loading = true;
     fetch(searchUrl)
-      .then(function (r) { return r.json(); })
-      .then(function (data) { searchData = data; cb(data); })
-      .catch(function () { searchData = []; cb([]); });
+      .then(function (r) {
+        if (!r.ok) throw new Error('Search index unavailable');
+        return r.json();
+      })
+      .then(function (data) {
+        loading = false;
+        searchData = data;
+        // Input can change while the shared request is in flight.
+        if (overlay.classList.contains('active')) search(input.value);
+      }, function () {
+        loading = false;
+        if (overlay.classList.contains('active') && input.value.trim()) {
+          resultsEl.textContent = 'Search unavailable. Type to retry.';
+        }
+      });
   }
 
   window.openSearch = function () {
@@ -21,7 +35,7 @@
     resultsEl.innerHTML = '';
     activeIndex = -1;
     input.focus();
-    loadSearchData(function () {});
+    loadSearchData();
   };
 
   window.closeSearch = function () {
@@ -49,16 +63,11 @@
     return d.innerHTML;
   }
 
-  function highlightMatch(text, query) {
-    if (!query) return escapeHtml(text);
-    var escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    var re = new RegExp('(' + escaped + ')', 'gi');
+  function highlightMatch(text, re) {
     return escapeHtml(text).replace(re, '<mark>$1</mark>');
   }
 
-  function getSnippet(content, query) {
-    var lower = content.toLowerCase();
-    var idx = lower.indexOf(query.toLowerCase());
+  function getSnippet(content, query, idx) {
     var start = Math.max(0, idx - 60);
     var end = Math.min(content.length, idx + query.length + 100);
     var snippet = content.substring(start, end).replace(/\s+/g, ' ').trim();
@@ -68,26 +77,28 @@
   }
 
   function search(query) {
-    if (!searchData || !query.trim()) {
+    var term = query.trim();
+    if (!searchData || !term) {
       resultsEl.innerHTML = '';
       activeIndex = -1;
       return;
     }
-    var q = query.trim().toLowerCase();
+    var q = term.toLowerCase();
     var results = [];
     for (var i = 0; i < searchData.length; i++) {
       var item = searchData[i];
       var titleIdx = item.title.toLowerCase().indexOf(q);
       var contentIdx = item.content.toLowerCase().indexOf(q);
       if (titleIdx !== -1 || contentIdx !== -1) {
-        // Title matches always outrank content matches; within each group,
-        // an earlier match position scores higher.
         var score = titleIdx !== -1 ? 1000 - titleIdx : Math.max(1, 500 - contentIdx);
-        results.push({ item: item, score: score });
+        // Keep only the visible ten, preserving index order for ties.
+        var pos = results.length;
+        while (pos > 0 && results[pos - 1].score < score) pos--;
+        if (pos === 10) continue;
+        if (results.length === 10) results.pop();
+        results.splice(pos, 0, { item: item, score: score, contentIdx: contentIdx });
       }
     }
-    results.sort(function (a, b) { return b.score - a.score; });
-    results = results.slice(0, 10);
 
     if (results.length === 0) {
       resultsEl.innerHTML = '<div class="search-no-results">No results for "' + escapeHtml(query) + '"</div>';
@@ -95,13 +106,15 @@
       return;
     }
 
+    var escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var re = new RegExp('(' + escaped + ')', 'gi');
     var html = '';
     for (var j = 0; j < results.length; j++) {
       var r = results[j].item;
-      var snippet = getSnippet(r.content, query.trim());
+      var snippet = getSnippet(r.content, term, results[j].contentIdx);
       html += '<a class="search-result-item" href="' + r.url + '" data-index="' + j + '">'
-        + '<div class="search-result-title">' + highlightMatch(r.title, query.trim()) + '</div>'
-        + '<div class="search-result-snippet">' + highlightMatch(snippet, query.trim()) + '</div>'
+        + '<div class="search-result-title">' + highlightMatch(r.title, re) + '</div>'
+        + '<div class="search-result-snippet">' + highlightMatch(snippet, re) + '</div>'
         + '</a>';
     }
     html += '<div class="search-hint"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>ESC</kbd> close</span></div>';
@@ -121,7 +134,8 @@
 
   if (input) {
     input.addEventListener('input', function () {
-      loadSearchData(function () { search(input.value); });
+      if (searchData || !input.value.trim()) search(input.value);
+      else loadSearchData();
     });
 
     input.addEventListener('keydown', function (e) {
