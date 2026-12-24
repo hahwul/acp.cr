@@ -13638,3 +13638,12 @@ describe "Terminal diagnostics" do
     end
   end
 end
+
+describe "Transport buffer sizes" do
+  it "rejects negative sizes before starting a reader or process" do
+    reader = IO::Memory.new("{}")
+    expect_raises(ArgumentError, /buffer_size/) { ACP::StdioTransport.new(reader, IO::Memory.new, buffer_size: -1) }
+    reader.pos.should eq(0)
+    expect_raises(ArgumentError, /buffer_size/) { ACP::ProcessTransport.new("/missing/agent", buffer_size: -1) }
+  end
+end
