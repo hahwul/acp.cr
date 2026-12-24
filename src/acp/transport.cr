@@ -158,6 +158,11 @@ module ACP
     # Whether every input frame is retained for lossless forwarding.
     getter? exact_frames : Bool
 
+    # Validate before starting either a reader fiber or a child process.
+    protected def validate_buffer_size(size : Int32?) : Nil
+      raise ArgumentError.new("buffer_size must be non-negative") if size && size < 0
+    end
+
     # Creates a new stdio transport.
     #
     # - `reader` — the IO to read incoming JSON-RPC messages from
@@ -179,6 +184,7 @@ module ACP
       *,
       @exact_frames : Bool = false,
     )
+      validate_buffer_size(buffer_size)
       # Clamp so the read loop's `@max_line_bytes + 1` can never overflow Int32
       # (and a pathological non-positive value can't disable line reads).
       @max_line_bytes = max_line_bytes.clamp(1, Int32::MAX - 1)
@@ -257,6 +263,9 @@ module ACP
         rescue ex : IO::Error
           Log.error { "Write failed: #{ex.message}" }
           @closed = true
+          # A peer can leave its output open after its input fails. Wake
+          # callers already waiting for a reply without waiting for EOF.
+          @incoming.close
           raise ConnectionClosedError.new("Failed to write: #{ex.message}")
         end
       end
@@ -708,6 +717,7 @@ module ACP
       *,
       exact_frames : Bool = false,
     )
+      validate_buffer_size(buffer_size)
       @agent_command = command
       @agent_args = args.dup
       @agent_env = env.try(&.dup)

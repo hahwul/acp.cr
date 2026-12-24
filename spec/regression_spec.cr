@@ -13638,3 +13638,39 @@ describe "Terminal diagnostics" do
     end
   end
 end
+
+describe "Transport buffer sizes" do
+  it "rejects negative sizes before starting a reader or process" do
+    reader = IO::Memory.new("{}")
+    expect_raises(ArgumentError, /buffer_size/) { ACP::StdioTransport.new(reader, IO::Memory.new, buffer_size: -1) }
+    reader.pos.should eq(0)
+    expect_raises(ArgumentError, /buffer_size/) { ACP::ProcessTransport.new("/missing/agent", buffer_size: -1) }
+  end
+end
+
+describe "Transport write failure" do
+  it "wakes pending receivers even if the peer keeps stdout open" do
+    reader, peer = IO.pipe
+    writer = IO::Memory.new
+    writer.close
+    transport = ACP::StdioTransport.new(reader, writer)
+    done = Channel(Bool).new(2)
+    spawn { done.send(transport.receive.nil?) }
+    spawn { done.send(transport.receive_frame(10.seconds).nil?) }
+    Fiber.yield
+    expect_raises(ACP::ConnectionClosedError) do
+      transport.send({"jsonrpc" => JSON::Any.new("2.0")})
+    end
+    2.times do
+      select
+      when closed = done.receive
+        closed.should be_true
+      when timeout(2.seconds)
+        fail "receiver blocked after a failed write"
+      end
+    end
+  ensure
+    transport.try(&.close)
+    peer.try(&.close)
+  end
+end
