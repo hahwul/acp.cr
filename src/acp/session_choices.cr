@@ -74,12 +74,10 @@ module ACP
 
       def validate_option(config_id : String, value_type : String, value : JSON::Any) : Nil
         key = @v2 ? "configId" : "id"
-        matches = @options.try(&.elements?).try(&.select { |entry| entry.field(key).try(&.as_s?) == config_id })
-        unless matches && matches.size == 1
+        unless option = @options.try(&.unique_element_by?(key, config_id))
           raise InvalidStateError.new("The Agent did not offer an unambiguous session configuration option")
         end
 
-        option = matches.first
         if @v2
           validate_v2_option(option, value_type, value)
           return

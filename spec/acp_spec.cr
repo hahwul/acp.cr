@@ -10753,3 +10753,33 @@ describe ACP::Protocol::RawJson do
     explicit_null.raw.null?.should be_true
   end
 end
+
+describe ACP::Protocol::RawJson do
+  it "streams exact elements and rejects non-arrays" do
+    raw = ACP::Protocol::RawJson.from_json(%([null,18446744073709551617,{"a":[1]}]))
+    values = [] of String
+    raw.each_element { |entry| values << entry.json }
+    values.should eq(["null", "18446744073709551617", %({"a":[1]})])
+    expect_raises(JSON::ParseException) do
+      ACP::Protocol::RawJson.from_json("null").each_element { fail "not an array" }
+    end
+  end
+end
+
+describe "RawJson#unique_element_by?" do
+  it "distinguishes unique choices from missing or ambiguous ones" do
+    raw = ACP::Protocol::RawJson.from_json(%([{"id":"a"},null,{"id":"b"},{"id":"a"}]))
+    raw.unique_element_by?("id", "a").should be_nil
+    raw.unique_element_by?("id", "b").try(&.json).should eq(%({"id":"b"}))
+    raw.unique_element_by?("id", "c").should be_nil
+    ACP::Protocol::RawJson.from_json("{}").unique_element_by?("id", "c").should be_nil
+  end
+end
+
+describe "RawJson string choice matching" do
+  it "uses the final field, including a non-string replacement" do
+    raw = ACP::Protocol::RawJson.from_json(%([{"id":"a","id":null},{"id":1,"id":"a","extra":18446744073709551617}]))
+    raw.unique_element_by?("id", "a").should eq(raw.elements.last)
+    raw.unique_element_by?("id", "1").should be_nil
+  end
+end

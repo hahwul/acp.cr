@@ -620,12 +620,7 @@ module ACP
     end
 
     private def advertised_auth_method(method_id : String) : Protocol::RawJson?
-      return unless methods = auth_methods_raw.try(&.elements?)
-
-      matching = methods.select { |method| method.field("id").try(&.as_s?) == method_id }
-      return unless matching.size == 1
-
-      method = matching.first
+      return unless method = auth_methods_raw.try(&.unique_element_by?("id", method_id))
       method if Protocol::WireFrame.repeated_members(method.json, "id", "type").empty?
     rescue JSON::ParseException
       nil

@@ -60,9 +60,44 @@ module ACP
         return unless array?
 
         elements = [] of RawJson
-        pull = JSON::PullParser.new(@json)
-        pull.read_array { elements << RawJson.new(pull) }
+        each_element { |element| elements << element }
         elements
+      end
+
+      # Yields array elements in wire order without retaining the entire array.
+      # Raises JSON::ParseException for non-array values.
+      def each_element(& : RawJson ->) : Nil
+        pull = JSON::PullParser.new(@json)
+        pull.read_array { yield RawJson.new(pull) }
+      end
+
+      # Returns the only array element with a matching string field, if unambiguous.
+      def unique_element_by?(key : String, value : String) : RawJson?
+        return unless array?
+        match = nil
+        each_element do |entry|
+          next unless entry.string_field?(key) == value
+          return nil if match
+          match = entry
+        end
+        match
+      end
+
+      # Match field(...).as_s? without serializing and reparsing the string.
+      # As with field, the last occurrence wins even when it is not a string.
+      protected def string_field?(name : String) : String?
+        return unless object?
+        pull = JSON::PullParser.new(@json)
+        value = nil
+        pull.read_object do |key|
+          if key == name && pull.kind.string?
+            value = pull.read_string
+          else
+            value = nil if key == name
+            pull.skip
+          end
+        end
+        value
       end
 
       # Reads a required array without narrowing its elements.
