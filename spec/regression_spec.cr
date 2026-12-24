@@ -13611,3 +13611,30 @@ describe "StdioTransport shutdown" do
     transport.try(&.close)
   end
 end
+
+describe "File transfer diagnostics" do
+  it "preserves wire fields without printing paths or text" do
+    read = ACP::Protocol::ReadTextFileResult.new("private-body")
+    write = ACP::Protocol::WriteTextFileParams.new("private-session", "/private-path", "private-body")
+    {read, write}.each do |message|
+      [message].inspect.should_not contain("private-")
+      message.to_s.should contain("12 bytes")
+      message.to_json.should contain("private-body")
+    end
+  end
+end
+
+describe "Terminal diagnostics" do
+  it "summarizes terminal operations without arguments, environment or output" do
+    env = JSON.parse(%([{"name":"KEY","value":"private-env"}])).as_a
+    params = ACP::Protocol::CreateTerminalParams.new("id", "private-cmd", ["private-arg"], env, "/private-dir")
+    output = ACP::Protocol::TerminalOutputResult.new("private-out", true)
+    params.to_json.should contain("private-env")
+    output.to_json.should contain("private-out")
+    output.inspect.should contain("truncated: true")
+    {params, output}.each do |message|
+      message.to_s.should_not contain("private-")
+      [message].inspect.should_not contain("private-")
+    end
+  end
+end

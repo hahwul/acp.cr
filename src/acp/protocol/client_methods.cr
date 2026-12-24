@@ -72,6 +72,12 @@ module ACP
     # Response for `fs/read_text_file`.
     struct ReadTextFileResult
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "ReadTextFileResult(content: " << @content.bytesize << " bytes)"
+      end
+
       include LosslessMetadata
 
       # The file contents (required).
@@ -94,6 +100,12 @@ module ACP
     # Request parameters for `fs/write_text_file`.
     struct WriteTextFileParams
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "WriteTextFileParams(content: " << @content.bytesize << " bytes)"
+      end
+
       include LosslessMetadata
 
       # The session ID for this request (required).
@@ -195,6 +207,12 @@ module ACP
     # Request parameters for `terminal/create`.
     struct CreateTerminalParams
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "CreateTerminalParams([REDACTED])"
+      end
+
       include LosslessMetadata
 
       # The session ID for this request (required).
@@ -295,6 +313,12 @@ module ACP
     # Response for `terminal/output`.
     struct TerminalOutputResult
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "TerminalOutputResult(output: " << @output.bytesize << " bytes, truncated: " << @truncated << ")"
+      end
+
       include LosslessMetadata
 
       # The terminal output captured so far (required).
