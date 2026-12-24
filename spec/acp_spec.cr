@@ -10775,3 +10775,11 @@ describe "RawJson#unique_element_by?" do
     ACP::Protocol::RawJson.from_json("{}").unique_element_by?("id", "c").should be_nil
   end
 end
+
+describe "RawJson string choice matching" do
+  it "uses the final field, including a non-string replacement" do
+    raw = ACP::Protocol::RawJson.from_json(%([{"id":"a","id":null},{"id":1,"id":"a","extra":18446744073709551617}]))
+    raw.unique_element_by?("id", "a").should eq(raw.elements.last)
+    raw.unique_element_by?("id", "1").should be_nil
+  end
+end
