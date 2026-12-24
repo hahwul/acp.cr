@@ -71,6 +71,18 @@ module ACP
         pull.read_array { yield RawJson.new(pull) }
       end
 
+      # Returns the only array element with a matching string field, if unambiguous.
+      def unique_element_by?(key : String, value : String) : RawJson?
+        return unless array?
+        match = nil
+        each_element do |entry|
+          next unless entry.field(key).try(&.as_s?) == value
+          return nil if match
+          match = entry
+        end
+        match
+      end
+
       # Reads a required array without narrowing its elements.
       # Raises JSON::ParseException if the value is not an array.
       def elements : Array(RawJson)

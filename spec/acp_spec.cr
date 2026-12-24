@@ -10765,3 +10765,13 @@ describe ACP::Protocol::RawJson do
     end
   end
 end
+
+describe "RawJson#unique_element_by?" do
+  it "distinguishes unique choices from missing or ambiguous ones" do
+    raw = ACP::Protocol::RawJson.from_json(%([{"id":"a"},null,{"id":"b"},{"id":"a"}]))
+    raw.unique_element_by?("id", "a").should be_nil
+    raw.unique_element_by?("id", "b").try(&.json).should eq(%({"id":"b"}))
+    raw.unique_element_by?("id", "c").should be_nil
+    ACP::Protocol::RawJson.from_json("{}").unique_element_by?("id", "c").should be_nil
+  end
+end
