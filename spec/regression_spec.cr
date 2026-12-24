@@ -13623,3 +13623,18 @@ describe "File transfer diagnostics" do
     end
   end
 end
+
+describe "Terminal diagnostics" do
+  it "summarizes terminal operations without arguments, environment or output" do
+    env = JSON.parse(%([{"name":"KEY","value":"private-env"}])).as_a
+    params = ACP::Protocol::CreateTerminalParams.new("id", "private-cmd", ["private-arg"], env, "/private-dir")
+    output = ACP::Protocol::TerminalOutputResult.new("private-out", true)
+    params.to_json.should contain("private-env")
+    output.to_json.should contain("private-out")
+    output.inspect.should contain("truncated: true")
+    {params, output}.each do |message|
+      message.to_s.should_not contain("private-")
+      [message].inspect.should_not contain("private-")
+    end
+  end
+end

@@ -207,6 +207,12 @@ module ACP
     # Request parameters for `terminal/create`.
     struct CreateTerminalParams
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "CreateTerminalParams([REDACTED])"
+      end
+
       include LosslessMetadata
 
       # The session ID for this request (required).
@@ -307,6 +313,12 @@ module ACP
     # Response for `terminal/output`.
     struct TerminalOutputResult
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "TerminalOutputResult(output: " << @output.bytesize << " bytes, truncated: " << @truncated << ")"
+      end
+
       include LosslessMetadata
 
       # The terminal output captured so far (required).
