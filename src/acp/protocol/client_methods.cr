@@ -72,6 +72,12 @@ module ACP
     # Response for `fs/read_text_file`.
     struct ReadTextFileResult
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "ReadTextFileResult(content: " << @content.bytesize << " bytes)"
+      end
+
       include LosslessMetadata
 
       # The file contents (required).
@@ -94,6 +100,12 @@ module ACP
     # Request parameters for `fs/write_text_file`.
     struct WriteTextFileParams
       include JSON::Serializable
+
+      # Summarizes the message without disclosing payload or metadata.
+      def inspect(io : IO) : Nil
+        io << "WriteTextFileParams(content: " << @content.bytesize << " bytes)"
+      end
+
       include LosslessMetadata
 
       # The session ID for this request (required).

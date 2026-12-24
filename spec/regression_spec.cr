@@ -13611,3 +13611,15 @@ describe "StdioTransport shutdown" do
     transport.try(&.close)
   end
 end
+
+describe "File transfer diagnostics" do
+  it "preserves wire fields without printing paths or text" do
+    read = ACP::Protocol::ReadTextFileResult.new("private-body")
+    write = ACP::Protocol::WriteTextFileParams.new("private-session", "/private-path", "private-body")
+    {read, write}.each do |message|
+      [message].inspect.should_not contain("private-")
+      message.to_s.should contain("12 bytes")
+      message.to_json.should contain("private-body")
+    end
+  end
+end
