@@ -263,6 +263,9 @@ module ACP
         rescue ex : IO::Error
           Log.error { "Write failed: #{ex.message}" }
           @closed = true
+          # A peer can leave its output open after its input fails. Wake
+          # callers already waiting for a reply without waiting for EOF.
+          @incoming.close
           raise ConnectionClosedError.new("Failed to write: #{ex.message}")
         end
       end
