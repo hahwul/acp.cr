@@ -10783,3 +10783,20 @@ describe "RawJson string choice matching" do
     raw.unique_element_by?("id", "1").should be_nil
   end
 end
+
+describe "MCP value diagnostics" do
+  it "omits header and environment values and metadata while retaining wire data" do
+    meta = {"note" => JSON::Any.new("private-note")}
+    entries = {ACP::Protocol::HttpHeader.new("X-Example", "private-value", meta),
+               ACP::Protocol::EnvVariable.new("EXAMPLE", "private-value", meta)}
+    entries.each do |entry|
+      entry.inspect.should contain(entry.name)
+      entry.inspect.should contain("[REDACTED]")
+      entry.inspect.should_not contain("private-")
+      entry.to_s.should_not contain("private-")
+      [entry].inspect.should_not contain("private-")
+      JSON.parse(entry.to_json)["value"].as_s.should eq("private-value")
+      JSON.parse(entry.to_json)["_meta"]["note"].as_s.should eq("private-note")
+    end
+  end
+end

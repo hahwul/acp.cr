@@ -835,6 +835,13 @@ module ACP
       # The value of the environment variable.
       property value : String
 
+      # Keep values and metadata out of diagnostics. Use to_json for the wire format.
+      def inspect(io : IO) : Nil
+        io << "EnvVariable(name: "
+        @name.inspect(io)
+        io << ", value: [REDACTED])"
+      end
+
       def initialize(@name : String, @value : String, meta : Hash(String, JSON::Any)? = nil)
         self.meta = meta
       end
@@ -850,6 +857,13 @@ module ACP
 
       # The value to set for the HTTP header.
       property value : String
+
+      # Keep values and metadata out of diagnostics. Use to_json for the wire format.
+      def inspect(io : IO) : Nil
+        io << "HttpHeader(name: "
+        @name.inspect(io)
+        io << ", value: [REDACTED])"
+      end
 
       def initialize(@name : String, @value : String, meta : Hash(String, JSON::Any)? = nil)
         self.meta = meta
