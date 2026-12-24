@@ -10800,3 +10800,20 @@ describe "MCP value diagnostics" do
     end
   end
 end
+
+describe "MCP server diagnostics" do
+  it "keeps transport arguments, URLs and metadata in the wire representation only" do
+    meta = {"info" => JSON::Any.new("private-meta")}
+    servers = {
+      ACP::Protocol::McpServerStdio.new("local", "private-command", ["private-arg"], meta: meta),
+      ACP::Protocol::McpServerHttp.new("remote", "https://example.org/private-path", meta: meta),
+      ACP::Protocol::McpServerSse.new("events", "https://example.org/private-events", meta: meta),
+    }
+    servers.each do |server|
+      server.inspect.should contain(server.name)
+      server.inspect.should_not contain("private-")
+      server.to_s.should_not contain("private-")
+      server.to_json.should contain("private-meta")
+    end
+  end
+end

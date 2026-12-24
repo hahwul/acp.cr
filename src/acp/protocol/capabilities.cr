@@ -901,6 +901,13 @@ module ACP
         self.meta = meta
       end
 
+      # Show the server label without connection details or metadata.
+      def inspect(io : IO) : Nil
+        io << "McpServerStdio(name: "
+        @name.inspect(io)
+        io << ')'
+      end
+
       def_equals_and_hash @name, @command, @args, @env, metadata_comparison
     end
 
@@ -932,6 +939,13 @@ module ACP
       )
         @transport_type = "http"
         self.meta = meta
+      end
+
+      # Show the server label without connection details or metadata.
+      def inspect(io : IO) : Nil
+        io << "McpServerHttp(name: "
+        @name.inspect(io)
+        io << ')'
       end
 
       def_equals_and_hash @transport_type, @name, @url, @headers, metadata_comparison
@@ -966,6 +980,13 @@ module ACP
       )
         @transport_type = "sse"
         self.meta = meta
+      end
+
+      # Show the server label without connection details or metadata.
+      def inspect(io : IO) : Nil
+        io << "McpServerSse(name: "
+        @name.inspect(io)
+        io << ')'
       end
 
       def_equals_and_hash @transport_type, @name, @url, @headers, metadata_comparison
