@@ -156,7 +156,7 @@ module ACP
 
       private def each_block(&)
         {% if Block == JSON::Any %}
-          prompt_raw.elements.each { |block| yield ContentBlock.from_v2_prompt(block) }
+          prompt_raw.each_element { |block| yield ContentBlock.from_v2_prompt(block) }
         {% else %}
           prompt.each { |block| yield block }
         {% end %}

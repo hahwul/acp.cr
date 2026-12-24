@@ -60,9 +60,15 @@ module ACP
         return unless array?
 
         elements = [] of RawJson
-        pull = JSON::PullParser.new(@json)
-        pull.read_array { elements << RawJson.new(pull) }
+        each_element { |element| elements << element }
         elements
+      end
+
+      # Yields array elements in wire order without retaining the entire array.
+      # Raises JSON::ParseException for non-array values.
+      def each_element(& : RawJson ->) : Nil
+        pull = JSON::PullParser.new(@json)
+        pull.read_array { yield RawJson.new(pull) }
       end
 
       # Reads a required array without narrowing its elements.

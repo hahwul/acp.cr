@@ -271,7 +271,15 @@ module ACP
         def skill_references : Array(SkillReference)
           return [] of SkillReference unless @session_update == "user_message"
 
-          content_raw.try(&.elements?).try(&.compact_map { |block| SkillReference.from_content_block(block) }) || [] of SkillReference
+          references = [] of SkillReference
+          if (raw = content_raw) && raw.array?
+            raw.each_element do |block|
+              if reference = SkillReference.from_content_block(block)
+                references << reference
+              end
+            end
+          end
+          references
         end
       end
 

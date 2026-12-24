@@ -10753,3 +10753,15 @@ describe ACP::Protocol::RawJson do
     explicit_null.raw.null?.should be_true
   end
 end
+
+describe ACP::Protocol::RawJson do
+  it "streams exact elements and rejects non-arrays" do
+    raw = ACP::Protocol::RawJson.from_json(%([null,18446744073709551617,{"a":[1]}]))
+    values = [] of String
+    raw.each_element { |entry| values << entry.json }
+    values.should eq(["null", "18446744073709551617", %({"a":[1]})])
+    expect_raises(JSON::ParseException) do
+      ACP::Protocol::RawJson.from_json("null").each_element { fail "not an array" }
+    end
+  end
+end
