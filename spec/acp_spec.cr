@@ -10783,3 +10783,37 @@ describe "RawJson string choice matching" do
     raw.unique_element_by?("id", "1").should be_nil
   end
 end
+
+describe "MCP value diagnostics" do
+  it "omits header and environment values and metadata while retaining wire data" do
+    meta = {"note" => JSON::Any.new("private-note")}
+    entries = {ACP::Protocol::HttpHeader.new("X-Example", "private-value", meta),
+               ACP::Protocol::EnvVariable.new("EXAMPLE", "private-value", meta)}
+    entries.each do |entry|
+      entry.inspect.should contain(entry.name)
+      entry.inspect.should contain("[REDACTED]")
+      entry.inspect.should_not contain("private-")
+      entry.to_s.should_not contain("private-")
+      [entry].inspect.should_not contain("private-")
+      JSON.parse(entry.to_json)["value"].as_s.should eq("private-value")
+      JSON.parse(entry.to_json)["_meta"]["note"].as_s.should eq("private-note")
+    end
+  end
+end
+
+describe "MCP server diagnostics" do
+  it "keeps transport arguments, URLs and metadata in the wire representation only" do
+    meta = {"info" => JSON::Any.new("private-meta")}
+    servers = {
+      ACP::Protocol::McpServerStdio.new("local", "private-command", ["private-arg"], meta: meta),
+      ACP::Protocol::McpServerHttp.new("remote", "https://example.org/private-path", meta: meta),
+      ACP::Protocol::McpServerSse.new("events", "https://example.org/private-events", meta: meta),
+    }
+    servers.each do |server|
+      server.inspect.should contain(server.name)
+      server.inspect.should_not contain("private-")
+      server.to_s.should_not contain("private-")
+      server.to_json.should contain("private-meta")
+    end
+  end
+end
