@@ -1,7 +1,7 @@
 module ACP
   # Keep this in sync with `version:` in shard.yml — it is also advertised to
   # agents as `clientInfo.version` during the initialize handshake.
-  VERSION = "0.3.0"
+  VERSION = "0.4.0"
 
   # The ACP protocol version sent by the v1 client in `initialize`.
   PROTOCOL_VERSION = 1_u16
