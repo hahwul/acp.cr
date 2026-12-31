@@ -242,3 +242,4 @@ delete-inner	metadata	128	634724441
 replace-wide	scalar	2	2194738726
 replace-wide	scalar	8	1907525960
 replace-wide	scalar	32	2707702852
+replace-wide	scalar	128	665701742
