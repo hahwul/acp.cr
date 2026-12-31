@@ -206,3 +206,4 @@ delete-first	scalar	128	1654989180
 delete-first	wide-int	2	3979294192
 delete-first	wide-int	8	1996492460
 delete-first	wide-int	32	364164502
+delete-first	wide-int	128	1020359028
