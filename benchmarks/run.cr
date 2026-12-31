@@ -3,6 +3,17 @@ require "digest/crc32"
 
 # Measure the operation only. Keep the result live and verify it outside the loop.
 private def measure(&)
+  # A fixed amount of work lets external tools compare CPU time and peak RSS.
+  if ARGV.includes?("--fixed")
+    before = GC.stats.total_bytes
+    start = Time.instant
+    value = yield
+    99.times { value = yield }
+    elapsed = (Time.instant - start).total_nanoseconds
+    allocated = GC.stats.total_bytes - before
+    return {Digest::CRC32.checksum(value.to_s), elapsed / 100, allocated / 100}
+  end
+
   value = yield
   count = 1
   loop do
@@ -25,6 +36,10 @@ private def measure(&)
 end
 
 private def run_case(op, fixture, size)
+  if op.in?({"first", "middle", "last", "ambiguous", "missing"})
+    return run_extended_case(op, fixture, size)
+  end
+
   atom = case fixture
          when "plain"   then %({"text":"hello"})
          when "unicode" then %({"text":"안녕하세요"})
@@ -45,6 +60,30 @@ private def run_case(op, fixture, size)
   when "omit"    then measure { raw.from_json(source).without_field("method").json }
   else                raise "Unknown operation"
   end
+end
+
+private def run_extended_case(op, fixture, size)
+  entries = Array.new(size) do |i|
+    id = case op
+         when "first"     then i.zero?
+         when "middle"    then i == size // 2
+         when "last"      then i == size - 1
+         when "ambiguous" then i.zero? || i == size - 1
+         when "missing"   then false
+         else                  raise "Unknown position"
+         end
+    key = id ? "target" : "row#{i}"
+    case fixture
+    when "short"    then %({"id":"#{key}"})
+    when "detail"   then %({"meta":{"values":[1,2,null,true]},"id":"#{key}"})
+    when "repeated" then %({"id":null,"id":"#{key}","flag":false})
+    when "number"   then %({"id":"#{key}","n":18446744073709551616123})
+    when "mixed"    then id || i.even? ? %({"id":"#{key}","name":"한글"}) : %([null,"target"])
+    else                 raise "Unknown record"
+    end
+  end
+  array = ACP::Protocol::RawJson.from_json("[#{entries.join(",")}]")
+  measure { array.unique_element_by?("id", "target").try(&.json) }
 end
 
 # Read a subset or the entire case file on standard input.

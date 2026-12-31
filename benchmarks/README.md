@@ -19,3 +19,9 @@ and dependencies, run on an idle machine and repeat noisy cases. Checksums flag
 changes in the measured result and supplement the full spec suite.
 
 Scale counts content objects per message. All operations include lossless decoding. Checksums cover compact JSON text, including exact numeric tokens.
+
+Unique element lookup cases vary match positions, duplicates and mixed JSON values. Scale counts array entries. Checksums cover the full selected JSON or an absent result.
+
+Use `--fixed` to run exactly 100 operations per case in a single batch.
+This mode reports the mean per operation and is intended for whole-process measurements.
+Without that flag the runner uses warmed batches as described above.
