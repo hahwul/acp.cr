@@ -10817,3 +10817,19 @@ describe "MCP server diagnostics" do
     end
   end
 end
+
+describe "RawJson object edits" do
+  it "retains exact siblings and puts a single replacement at the end" do
+    raw = ACP::Protocol::RawJson
+    source = raw.from_json(%({"x":1,"n":12345678901234567890123,"x":null,"name":"한글"}))
+    source.without_field("x").json.should eq(%({"n":12345678901234567890123,"name":"한글"}))
+    source.with_field("x", raw.from_json("[null]")).json.should eq(%({"n":12345678901234567890123,"name":"한글","x":[null]}))
+  end
+
+  it "still rejects a replacement nested too deeply after embedding" do
+    raw = ACP::Protocol::RawJson
+    limit = JSON::PullParser.new("[]").max_nesting
+    child = raw.from_json("[" * limit + "]" * limit)
+    expect_raises(JSON::ParseException) { raw.from_json("{}").with_field("item", child) }
+  end
+end

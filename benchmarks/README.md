@@ -25,3 +25,5 @@ Unique element lookup cases vary match positions, duplicates and mixed JSON valu
 Use `--fixed` to run exactly 100 operations per case in a single batch.
 This mode reports the mean per operation and is intended for whole-process measurements.
 Without that flag the runner uses warmed batches as described above.
+
+Object edit cases vary the number of members, retained value shape and edit position. Each checksum covers the entire compact result, including wide integers.
