@@ -223,3 +223,4 @@ delete-inner	scalar	2	44754008
 delete-inner	scalar	8	2062938657
 delete-inner	scalar	32	1727264881
 delete-inner	scalar	128	3780278788
+delete-inner	wide-int	2	3969566957
