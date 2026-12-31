@@ -284,3 +284,4 @@ add-object	scalar	8	177029818
 add-object	scalar	32	1929775088
 add-object	scalar	128	829376385
 add-object	wide-int	2	1520675451
+add-object	wide-int	8	1871093671
