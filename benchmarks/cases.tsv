@@ -203,3 +203,4 @@ delete-first	scalar	2	3388356605
 delete-first	scalar	8	920310717
 delete-first	scalar	32	2257130443
 delete-first	scalar	128	1654989180
+delete-first	wide-int	2	3979294192
