@@ -1,3 +1,4 @@
 # operation	fixture	scale	crc32
 array	plain	1	791872271
 array	plain	8	2878819393
+array	plain	32	1235059763
