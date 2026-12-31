@@ -246,3 +246,4 @@ replace-wide	scalar	128	665701742
 replace-wide	wide-int	2	2811622504
 replace-wide	wide-int	8	3774179846
 replace-wide	wide-int	32	4115580684
+replace-wide	wide-int	128	729761312
