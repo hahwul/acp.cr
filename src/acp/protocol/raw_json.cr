@@ -73,30 +73,61 @@ module ACP
       # Returns the only array element with a matching string field, if unambiguous.
       def unique_element_by?(key : String, value : String) : RawJson?
         return unless array?
+        # Scan only the requested field first. Retain an index instead of
+        # building and reparsing a JSON string for every rejected element.
+        pull = JSON::PullParser.new(@json)
+        index = 0
         match = nil
-        each_element do |entry|
-          next unless entry.string_field?(key) == value
-          return nil if match
-          match = entry
+        pull.read_array do
+          if pull.kind.begin_object?
+            if read_string_field(pull, key) == value
+              return nil if match
+              match = index
+            end
+          else
+            advance_element(pull)
+          end
+          index += 1
         end
-        match
+        return unless match
+
+        # Re-read only as far as the match to preserve its exact wire values.
+        pull = JSON::PullParser.new(@json)
+        pull.read_begin_array
+        match.times { advance_element(pull) }
+        RawJson.new(pull)
       end
 
-      # Match field(...).as_s? without serializing and reparsing the string.
-      # As with field, the last occurrence wins even when it is not a string.
-      protected def string_field?(name : String) : String?
-        return unless object?
-        pull = JSON::PullParser.new(@json)
+      # Consume one object. As with field, the last occurrence wins even
+      # when it is not a string.
+      private def read_string_field(pull : JSON::PullParser, name : String) : String?
         value = nil
         pull.read_object do |key|
           if key == name && pull.kind.string?
             value = pull.read_string
           else
             value = nil if key == name
-            pull.skip
+            advance_element(pull)
           end
         end
         value
+      end
+
+      # PullParser#skip can suppress a string in the next token's
+      # lookahead, including the first key of an adjacent object. Advance
+      # over one already validated value with normal string decoding.
+      private def advance_element(pull : JSON::PullParser) : Nil
+        depth = 0
+        loop do
+          case pull.kind
+          when .begin_object?, .begin_array?
+            depth += 1
+          when .end_object?, .end_array?
+            depth -= 1
+          end
+          pull.read_next
+          break if depth.zero?
+        end
       end
 
       # Reads a required array without narrowing its elements.
