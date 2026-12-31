@@ -215,35 +215,44 @@ module ACP
 
       # Checks the complete JSON syntax and extracts the raw params.
       def initialize(@json : String, *, @exact_params : Bool = false, @require_exact : Bool = false)
-        raise JSON::ParseException.new("ACP frames must be valid UTF-8", 1, 1) unless @json.valid_encoding?
-        pull = JSON::PullParser.new(@json)
-        if pull.kind.begin_object?
-          pull.read_object do |key|
-            case key
-            when "params"
-              params = self.class.read_raw(pull)
-              @params_json = @exact_params || !fits_json_any?(params) ? params : nil
-            when "result", "error"
-              value = self.class.read_raw(pull)
-              @wide_response ||= !fits_json_any?(value)
-            else
-              pull.skip
+        self.class.read_frame(@json) do |pull|
+          if pull.kind.begin_object?
+            pull.read_object do |key|
+              case key
+              when "params"
+                params = self.class.read_raw(pull)
+                @params_json = @exact_params || !fits_json_any?(params) ? params : nil
+              when "result", "error"
+                value = self.class.read_raw(pull)
+                @wide_response ||= !fits_json_any?(value)
+              else
+                pull.skip
+              end
             end
+          else
+            pull.skip
           end
-        elsif pull.kind.begin_array?
-          pull.skip
-        else
+        end
+      end
+
+      # Validate framing while the caller consumes the value exactly once.
+      # :nodoc:
+      def self.read_frame(source : String, &)
+        raise JSON::ParseException.new("ACP frames must be valid UTF-8", 1, 1) unless source.valid_encoding?
+        pull = JSON::PullParser.new(source)
+        unless pull.kind.begin_object? || pull.kind.begin_array?
           # PullParser treats the first scalar as EOF even with trailing tokens.
-          lexer = JSON::Lexer.new(@json)
+          lexer = JSON::Lexer.new(source)
           lexer.next_token
           unless lexer.next_token.kind.eof?
             raise JSON::ParseException.new("Unexpected content after JSON frame", *pull.location)
           end
-          pull.skip
         end
+        result = yield pull
         unless pull.kind.eof?
           raise JSON::ParseException.new("Unexpected content after JSON frame", *pull.location)
         end
+        result
       end
 
       # The ordinary decoder's view of a deliberately retained exact frame.

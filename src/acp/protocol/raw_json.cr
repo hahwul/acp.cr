@@ -18,8 +18,7 @@ module ACP
 
       # Parses exact JSON, including numeric values beyond JSON::Any.
       def self.from_json(value : String) : self
-        WireFrame.new(value)
-        new(JSON::PullParser.new(value))
+        WireFrame.read_frame(value) { |pull| new(pull) }
       end
 
       # Reads one JSON value without narrowing its numbers.
