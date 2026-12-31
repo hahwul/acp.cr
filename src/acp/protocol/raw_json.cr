@@ -200,18 +200,18 @@ module ACP
 
       # Replaces an object member, preserving the other fields as exact JSON.
       def with_field(name : String, value : RawJson) : RawJson
-        replace_field(name, value)
+        RawJson.replace_field(self, name, value)
       end
 
       # Removes an object member, preserving the other fields as exact JSON.
       def without_field(name : String) : RawJson
-        replace_field(name, nil)
+        RawJson.replace_field(self, name, nil)
       end
 
-      private def replace_field(name : String, value : RawJson?) : RawJson
-        raise ArgumentError.new("JSON value must be an object") unless object?
+      protected def self.replace_field(source : RawJson, name : String, value : RawJson?) : RawJson
+        raise ArgumentError.new("JSON value must be an object") unless source.object?
 
-        pull = JSON::PullParser.new(@json)
+        pull = JSON::PullParser.new(source.json)
         wire = JSON.build do |builder|
           builder.max_nesting = pull.max_nesting
           builder.object do
@@ -225,7 +225,13 @@ module ACP
             builder.field(name, value) if value
           end
         end
-        RawJson.new(JSON::PullParser.new(wire))
+        # Existing members are already compact and validated. Embedding a
+        # replacement container can add one level of nesting. Only a value
+        # with at least two delimiters per level can reach the limit.
+        if (value && (value.object? || value.array?) && value.json.bytesize >= 2 * pull.max_nesting) || !name.valid_encoding?
+          return new(JSON::PullParser.new(wire))
+        end
+        new(wire)
       end
     end
 
